@@ -215,8 +215,23 @@ def test_unknown_photo_is_a_404_in_the_common_error_shape(client):
     assert response.json() == {"error": "not_found", "message": "Not Found", "details": []}
 
 
-def test_photo_path_cannot_escape_the_photos_directory(client):
-    assert client.get("/api/photos/..%2Fsample_listings.json").status_code == 404
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Names Windows refuses to stat at all (OSError, WinError 123); Linux just finds nothing.
+        "*", "a%3Fb", "a%3Cb", "a%22b", "a|b",
+        # An ordinary name that is not there.
+        "nope.jpg",
+        # Traversal in every encoding a client could send; the listings JSON sits one level up.
+        "..%2Fsample_listings.json", "..%5Csample_listings.json", "%2e%2e%2fsample_listings.json",
+    ],
+)
+def test_unknown_or_illegal_photo_names_are_404_in_the_common_error_shape(sample_listings, name):
+    app = create_app(listings=sample_listings, reference_date_provider=lambda: REFERENCE_DATE)
+    response = TestClient(app, raise_server_exceptions=False).get(f"/api/photos/{name}")
+
+    assert response.status_code == 404
+    assert response.json() == {"error": "not_found", "message": "Not Found", "details": []}
 
 
 def test_listing_without_photos_serializes_an_empty_list():
@@ -267,6 +282,21 @@ def test_photo_paths_can_be_overridden_by_environment(tmp_path: Path, monkeypatc
 
     assert url == "/api/photos/two.jpg"
     assert client.get(url).content == JPEG_MAGIC + b"env"
+
+
+def test_manifest_entry_whose_file_is_missing_keeps_the_url_and_404s_the_photo(tmp_path: Path):
+    directory = _dataset_dir(tmp_path)
+    (directory / "photos.json").write_text(json.dumps({"MLS_A:1": [{"file": "gone.jpg", "caption": "Exterior"}]}))
+    (directory / "photos").mkdir()
+
+    client = TestClient(create_app(data_path=directory / "listings.json"))
+    url = client.get("/api/listings").json()["items"][0]["photos"][0]["url"]
+    assert url == "/api/photos/gone.jpg"
+    assert client.get("/api/listings/MLS_A/1").json()["photos"] == [{"url": url, "caption": "Exterior"}]
+
+    response = client.get(url)
+    assert response.status_code == 404
+    assert response.json() == {"error": "not_found", "message": "Not Found", "details": []}
 
 
 def test_missing_default_photos_directory_still_starts_and_404s_photos(tmp_path: Path):

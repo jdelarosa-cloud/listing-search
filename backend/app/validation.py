@@ -1,7 +1,10 @@
 """Turns raw query-string values into a typed SearchQuery.
 
-All problems are collected and reported together in one SearchValidationError,
-so the client can show every message at once instead of fixing them one by one.
+`parse_search_query` collects every problem and reports them together in one
+SearchValidationError, so the client can show every message at once instead of
+fixing them one by one. The module also exports `parse_target_budget` for the
+single-listing route: it validates just that one value, with the same rule and
+messages as a search, and returns a float (or None when it is blank).
 
 Rules (documented in the README):
 - Blank optional inputs mean "no filter".

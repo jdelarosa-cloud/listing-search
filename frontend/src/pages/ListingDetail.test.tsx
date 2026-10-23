@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ListingDetailResponse } from "../api/types";
@@ -32,8 +32,20 @@ const A2: ListingDetailResponse = {
   referenceDate: "2026-10-23",
 };
 
+const B8: ListingDetailResponse = { ...A2, key: "MLS_B:B8", id: "B8", source: "MLS_B", address: "789 Elm Court" };
+
 function respond(status: number, body: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 function SearchPageProbe() {
@@ -41,13 +53,24 @@ function SearchPageProbe() {
   return <p data-testid="search-page">{`search page ${location.search}`}</p>;
 }
 
-function renderDetail(path: string) {
+/** Stands in for a link to another listing; the detail page itself has none. */
+function OpenAnother({ path }: { path: string }) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(path)}>
+      Open another listing
+    </button>
+  );
+}
+
+function renderDetail(path: string, anotherPath?: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/" element={<SearchPageProbe />} />
         <Route path="/listing/:source/:id" element={<ListingDetail />} />
       </Routes>
+      {anotherPath && <OpenAnother path={anotherPath} />}
     </MemoryRouter>,
   );
 }
@@ -165,6 +188,53 @@ describe("ListingDetail", () => {
     renderDetail("/listing/MLS_A/A2");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/backend is running on http:\/\/127\.0\.0\.1:8000/);
+  });
+
+  it("ignores a stale response that arrives after moving on to another listing", async () => {
+    const user = userEvent.setup();
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const fetchMock = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=500000", "/listing/MLS_B/B8?targetBudget=500000");
+    expect(screen.getByText("Loading listing…")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open another listing" }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/listings/MLS_B/B8?targetBudget=500000");
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
+
+    second.resolve(respond(200, B8));
+    expect(await screen.findByRole("heading", { level: 1, name: "789 Elm Court" })).toBeInTheDocument();
+
+    // act() returns only once React has drained the (microtask-only) response
+    // chain, so the stale listing has had every chance to render by now.
+    await act(async () => first.resolve(respond(200, A2)));
+    expect(screen.getByRole("heading", { level: 1, name: "789 Elm Court" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "456 Oak Ave" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("never shows an error for the request it aborted when the target budget changed", async () => {
+    const user = userEvent.setup();
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const fetchMock = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=500000", "/listing/MLS_A/A2?targetBudget=400000");
+    await user.click(screen.getByRole("button", { name: "Open another listing" }));
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/listings/MLS_A/A2?targetBudget=400000");
+
+    // A real fetch rejects with an AbortError once its signal is aborted.
+    await act(async () => first.reject(new DOMException("The operation was aborted.", "AbortError")));
+    expect(screen.getByText("Loading listing…")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    second.resolve(respond(200, { ...A2, scoreBreakdown: { budget: 0.7, recency: 0.7166666666666667 } }));
+    expect(await screen.findByRole("heading", { name: "Budget 0.700" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows a placeholder with the address initials when the listing has no photos", async () => {

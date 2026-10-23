@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -390,6 +390,38 @@ describe("App", () => {
     expect(screen.getByText(/Page 2 of 4/)).toBeInTheDocument();
   });
 
+  it("encodes a source or id that needs it in the card link, and the detail page decodes it for the request", async () => {
+    const user = userEvent.setup();
+    const odd = listing({ source: "MLS A", id: "A 2/b", address: "9 Odd Key Rd" });
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(ok(url.startsWith("/api/listings/") ? { ...odd, referenceDate: "2026-10-23" } : page([odd]))),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?targetBudget=500000");
+    await screen.findByText("9 Odd Key Rd");
+
+    const link = within(cards()[0]).getByRole("link");
+    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%2Fb?targetBudget=500000");
+
+    await user.click(link);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "9 Odd Key Rd" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%2Fb?targetBudget=500000");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS%20A/A%202%2Fb?targetBudget=500000");
+    expect(screen.getByText("MLS A · A 2/b")).toBeInTheDocument();
+  });
+
+  it("shows the not-found page, with a link to a new search, for an unknown path", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+
+    renderApp("/nothing/here");
+
+    expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start a new search" })).toHaveAttribute("href", "/");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("falls back to the address initials when a card photo is missing or fails to load", async () => {
     vi.stubGlobal(
       "fetch",
@@ -468,8 +500,9 @@ describe("App", () => {
     second.resolve(ok(page([listing({ address: "Newer result" })])));
     expect(await screen.findByText("Newer result")).toBeInTheDocument();
 
-    first.resolve(ok(page([listing({ address: "Stale result" })])));
-    await new Promise((r) => setTimeout(r, 0));
+    // act() returns only once React has drained the (microtask-only) response
+    // chain, so the stale result has had every chance to render by now.
+    await act(async () => first.resolve(ok(page([listing({ address: "Stale result" })]))));
     expect(screen.getByText("Newer result")).toBeInTheDocument();
     expect(screen.queryByText("Stale result")).not.toBeInTheDocument();
   });

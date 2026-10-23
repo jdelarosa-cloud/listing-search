@@ -74,20 +74,21 @@ be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (184 tests: repository and photo manifest, validation, filtering, scoring,
+Backend (193 tests: repository and photo manifest, validation, filtering, scoring,
 pagination, search pipeline, HTTP contract including the single-listing endpoint and photo
-serving):
+serving, with unknown, illegal and traversal photo names all pinned to the 404 envelope):
 
 ```bash
 cd backend
 pytest
 ```
 
-Frontend (71 tests: API client for search and single listing, search state in the URL,
+Frontend (75 tests: API client for search and single listing, search state in the URL,
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
-network error, results kept through errors, no-results, loading, stale-response guard,
-reset, photo fallback, card to detail and back, detail page fields / photos / score
-explanation / 404 / errors), plus type checking and a production build:
+network error, results kept through errors, no-results, loading, stale-response guards on
+both pages, reset, photo fallback, card to detail and back, URL-encoded ids, the not-found
+page, detail page fields / photos / score explanation / 404 / errors), plus type checking
+and a production build:
 
 ```bash
 cd frontend
@@ -238,8 +239,10 @@ as in a search.
 
 ### `GET /api/photos/{file}`
 
-Serves the JPEGs named in the photo manifest (the `url`s in `photos`). A file that does not
-exist is a 404 in the common error envelope.
+Serves any file in the photos directory by name (`data/photos` by default, `LISTINGS_PHOTOS_DIR`
+to override). The manifest only decides which URLs appear in a listing's `photos`; it is not an
+allow-list for this route. A name that is unknown, or that the file system rejects, is a 404
+in the common error envelope.
 
 ## 5. Scoring
 
@@ -366,7 +369,8 @@ backend/
                     `uvicorn app.main:app`
     routes.py       GET /api/listings and GET /api/listings/{source}/{id}: raw params ->
                     validation -> search / lookup -> JSON (photo URLs built here)
-    validation.py   parse_search_query, parse_target_budget: defaults, limits, all errors at once
+    validation.py   parse_search_query (defaults, limits, all errors at once) and
+                    parse_target_budget (the single targetBudget value for the detail route)
     filtering.py    one predicate per filter, applied together
     scoring.py      budget/recency formulas, weights, rank order
     pagination.py   slice a ranked list into a Page
@@ -382,16 +386,22 @@ frontend/
     main.tsx                    BrowserRouter around App
     App.tsx                     routes (/ and /listing/:source/:id); the search page: URL <->
                                 form state, submit / reset / page changes, error alerts
+    App.test.tsx                the search page and routing, driven through the real App
     searchState.ts              search <-> page-URL query string, form defaults
+    searchState.test.ts
     format.ts                   price / score (rounded here only) / date formatting, alt text,
                                 initials, detail and map URLs
+    format.test.ts
+    setupTests.ts               jest-dom matchers, cleanup, window.scrollTo stub
     hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard, last good result
     hooks/useListingDetail.ts   one listing: fetch, abort, not-found / error states
     api/listingsClient.ts       query-string building, fetch, error mapping (searchListings,
                                 getListing)
+    api/listingsClient.test.ts
     api/types.ts                request/response types (mirror the API contract)
     pages/ListingDetail.tsx     the detail page: back link, gallery, facts, description,
                                 location, why this match
+    pages/ListingDetail.test.tsx
     components/Hero.tsx         headline band above the search card
     components/SearchForm.tsx   labelled inputs, Search / Reset
     components/ResultsGrid.tsx  the card grid and its staggered fade-up

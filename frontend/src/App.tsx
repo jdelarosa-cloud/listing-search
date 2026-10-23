@@ -63,15 +63,11 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
   const { status, data, dataRequest, error, search } = listingSearch;
 
-  // The URL is the search. Every navigation to this page (first load, Search,
-  // Previous/Next, Reset, the back link from a listing, browser Back/Forward)
-  // runs the search it describes. location.key changes on each of them, even
-  // to an identical URL, so pressing Search twice still searches twice.
+  // Every navigation to this page runs the search in the URL; location.key
+  // changes even for an identical URL, so pressing Search twice searches twice.
+  // Paging keeps the typed form (it pages the results on screen); Back/Forward resyncs it.
   useEffect(() => {
     const request = requestFromSearchParams(searchParams);
-    // Paging leaves the form alone: it pages the results on screen, which a
-    // rejected search still sitting in the form did not produce. Browser
-    // Back/Forward restores that entry's state, so it always resyncs.
     const keepForm =
       navigationType !== NavigationType.Pop && (location.state as SearchNavigationState | null)?.keepForm === true;
     if (!keepForm) setForm(formFromRequest(request));
@@ -80,8 +76,10 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
 
   function go(request: SearchRequest, state?: SearchNavigationState) {
     const params = searchParamsFromRequest(request);
-    // Re-running the search already in the URL replaces its history entry instead of stacking a duplicate.
-    setSearchParams(params, { replace: params.toString() === searchParams.toString(), state });
+    // Re-running the search already in the URL replaces its history entry
+    // instead of stacking a duplicate.
+    const replace = params.toString() === searchParams.toString();
+    setSearchParams(params, { replace, state });
   }
 
   function handleSubmit() {
