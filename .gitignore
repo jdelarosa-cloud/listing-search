@@ -19,3 +19,6 @@ frontend/.vite/
 Thumbs.db
 .vscode/
 .idea/
+
+# Ultra-orchestration run artifacts (plan, findings, verdicts)
+.pipeline/

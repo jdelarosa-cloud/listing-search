@@ -1,8 +1,7 @@
 import type { FormEvent } from "react";
 
 import type { SearchFormValues } from "../api/types";
-
-export const PAGE_SIZE_OPTIONS = ["5", "10", "25", "50"];
+import { PAGE_SIZE_OPTIONS } from "../searchState";
 
 interface SearchFormProps {
   values: SearchFormValues;
@@ -20,12 +19,12 @@ interface FieldSpec {
 }
 
 const FIELDS: FieldSpec[] = [
+  { name: "city", label: "City", inputMode: "text", placeholder: "e.g. Springfield" },
+  { name: "targetBudget", label: "Target budget (USD)", inputMode: "decimal", placeholder: "e.g. 500000" },
   { name: "minPrice", label: "Min price (USD)", inputMode: "decimal", placeholder: "e.g. 400000" },
   { name: "maxPrice", label: "Max price (USD)", inputMode: "decimal", placeholder: "e.g. 600000" },
   { name: "minBedrooms", label: "Min bedrooms", inputMode: "numeric", placeholder: "e.g. 3" },
-  { name: "city", label: "City", inputMode: "text", placeholder: "e.g. Springfield" },
   { name: "keyword", label: "Keyword in description", inputMode: "text", placeholder: "e.g. pets" },
-  { name: "targetBudget", label: "Target budget (USD)", inputMode: "decimal", placeholder: "e.g. 500000" },
 ];
 
 export function SearchForm({ values, errors, onChange, onSubmit, onReset }: SearchFormProps) {
@@ -78,16 +77,18 @@ export function SearchForm({ values, errors, onChange, onSubmit, onReset }: Sear
             ))}
           </select>
         </div>
-      </div>
 
-      {/* Search stays enabled while a request is in flight: a new submission
-          supersedes the old one (see useListingSearch), so the user is never
-          stuck waiting on a slow request they no longer want. */}
-      <div className="search-form__actions">
-        <button type="submit">Search</button>
-        <button type="button" onClick={onReset}>
-          Reset
-        </button>
+        {/* Search stays enabled while a request is in flight: a new submission
+            supersedes the old one (see useListingSearch), so the user is never
+            stuck waiting on a slow request they no longer want. */}
+        <div className="search-form__actions">
+          <button type="submit" className="button button--primary">
+            Search
+          </button>
+          <button type="button" className="button button--secondary" onClick={onReset}>
+            Reset
+          </button>
+        </div>
       </div>
     </form>
   );

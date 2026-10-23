@@ -11,6 +11,12 @@ from datetime import date
 
 
 @dataclass(frozen=True)
+class Photo:
+    file: str  # file name inside the photos directory, served at /api/photos/<file>
+    caption: str
+
+
+@dataclass(frozen=True)
 class Listing:
     id: str
     source: str
@@ -27,6 +33,7 @@ class Listing:
     listed_date: date
     status: str
     description: str
+    photos: tuple[Photo, ...] = ()
 
     @property
     def key(self) -> str:

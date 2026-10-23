@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiRequestError, ApiValidationError, buildQueryString, searchListings } from "./listingsClient";
+import { ApiNotFoundError, ApiRequestError, ApiValidationError, buildQueryString, getListing, searchListings } from "./listingsClient";
 import type { SearchRequest } from "./types";
 
 const BASE: SearchRequest = {
@@ -116,5 +116,84 @@ describe("searchListings", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
 
     await expect(searchListings(BASE)).rejects.toBe(abort);
+  });
+});
+
+describe("getListing", () => {
+  const DETAIL = { key: "MLS_A:A2", id: "A2", source: "MLS_A", referenceDate: "2026-10-23" };
+
+  it("requests the listing scored for the trimmed target budget and returns the body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(200, DETAIL));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getListing("MLS_A", "A2", " 500000 ")).resolves.toEqual(DETAIL);
+    expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS_A/A2?targetBudget=500000", expect.anything());
+  });
+
+  it.each([undefined, "", "   "])("leaves targetBudget out when it is %j", async (targetBudget) => {
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(200, DETAIL));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getListing("MLS_A", "A2", targetBudget);
+    expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS_A/A2", expect.anything());
+  });
+
+  it("encodes the source and id as path segments", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(200, DETAIL));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getListing("MLS A", "a/b?");
+    expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS%20A/a%2Fb%3F", expect.anything());
+  });
+
+  it("passes the abort signal through", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(200, DETAIL));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+
+    await getListing("MLS_A", "A2", undefined, controller.signal);
+    expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS_A/A2", { signal: controller.signal });
+  });
+
+  it("turns a 404 into an ApiNotFoundError naming the listing", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(404, { error: "not_found", message: "Listing MLS_A:nope not found", details: [] })));
+
+    const error = await getListing("MLS_A", "nope").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiNotFoundError);
+    expect((error as ApiNotFoundError).source).toBe("MLS_A");
+    expect((error as ApiNotFoundError).id).toBe("nope");
+    expect((error as Error).message).toBe("Listing MLS_A:nope was not found.");
+  });
+
+  it("turns a 400 into an ApiValidationError carrying the field details", async () => {
+    const details = [{ field: "targetBudget", message: "targetBudget must be a number" }];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(400, { error: "validation_error", details })));
+
+    const error = await getListing("MLS_A", "A2", "abc").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiValidationError);
+    expect((error as ApiValidationError).details).toEqual(details);
+  });
+
+  it("turns a network failure into an actionable ApiRequestError", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    const error = await getListing("MLS_A", "A2").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect((error as Error).message).toMatch(/backend is running on http:\/\/127\.0\.0\.1:8000, then reload the page/);
+  });
+
+  it("turns a 500 into an ApiRequestError with the status", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(500, {})));
+
+    const error = await getListing("MLS_A", "A2").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect((error as ApiRequestError).status).toBe(500);
+  });
+
+  it("re-throws aborts untouched", async () => {
+    const abort = new DOMException("Aborted", "AbortError");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
+
+    await expect(getListing("MLS_A", "A2")).rejects.toBe(abort);
   });
 });

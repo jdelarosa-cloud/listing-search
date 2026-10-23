@@ -1,24 +1,23 @@
 import { useEffect, useState } from "react";
+import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
-import type { SearchFormValues } from "./api/types";
+import type { SearchFormValues, SearchRequest } from "./api/types";
+import { Hero } from "./components/Hero";
 import { Pagination } from "./components/Pagination";
-import { ResultsTable } from "./components/ResultsTable";
+import { ResultsGrid } from "./components/ResultsGrid";
 import { SearchForm } from "./components/SearchForm";
-import { useListingSearch, type SearchError } from "./hooks/useListingSearch";
-
-export const EMPTY_FORM: SearchFormValues = {
-  minPrice: "",
-  maxPrice: "",
-  minBedrooms: "",
-  city: "",
-  keyword: "",
-  targetBudget: "",
-  pageSize: "10",
-};
+import { formatDate } from "./format";
+import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
+import { ListingDetail } from "./pages/ListingDetail";
+import { EMPTY_FORM, formFromRequest, requestFromSearchParams, searchParamsFromRequest } from "./searchState";
 
 // A failed search leaves the previous results on screen (see useListingSearch);
-// say so, or the user may think the stale table answers their new search.
+// say so, or the user may think the stale cards answer their new search.
 const PREVIOUS_RESULTS_NOTE = "The results below are from your previous search.";
+
+interface SearchNavigationState {
+  keepForm?: boolean;
+}
 
 function groupFieldErrors(error: SearchError | null): Partial<Record<keyof SearchFormValues, string[]>> {
   if (error?.kind !== "validation") return {};
@@ -31,44 +30,87 @@ function groupFieldErrors(error: SearchError | null): Partial<Record<keyof Searc
 }
 
 export function App() {
+  // Owned above the routes so the results outlive a visit to a listing: on the
+  // way back they are on screen at once while the search re-runs, and a
+  // rejected search reached with browser Back still has them to fall back on.
+  const listingSearch = useListingSearch();
+
+  return (
+    <>
+      <header className="site-header">
+        <div className="container site-header__inner">
+          <Link to="/" className="brand">
+            Listing Search
+          </Link>
+        </div>
+      </header>
+      <Routes>
+        <Route path="/" element={<SearchPage listingSearch={listingSearch} />} />
+        <Route path="/listing/:source/:id" element={<ListingDetail />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </>
+  );
+}
+
+function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigationType = useNavigationType();
   // `form` is what the user is typing. The hook remembers which request
   // produced the results on screen (`dataRequest`), and pagination re-uses
   // that, so page 2 keeps page 1's filters even if a later search was rejected.
-  const [form, setForm] = useState<SearchFormValues>(EMPTY_FORM);
-  const { status, data, dataRequest, error, search } = useListingSearch();
+  const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
+  const { status, data, dataRequest, error, search } = listingSearch;
 
-  // Show everything on first load so the page is never empty for no reason.
+  // The URL is the search. Every navigation to this page (first load, Search,
+  // Previous/Next, Reset, the back link from a listing, browser Back/Forward)
+  // runs the search it describes. location.key changes on each of them, even
+  // to an identical URL, so pressing Search twice still searches twice.
   useEffect(() => {
-    search({ ...EMPTY_FORM, page: 1 });
-  }, [search]);
+    const request = requestFromSearchParams(searchParams);
+    // Paging leaves the form alone: it pages the results on screen, which a
+    // rejected search still sitting in the form did not produce. Browser
+    // Back/Forward restores that entry's state, so it always resyncs.
+    const keepForm =
+      navigationType !== NavigationType.Pop && (location.state as SearchNavigationState | null)?.keepForm === true;
+    if (!keepForm) setForm(formFromRequest(request));
+    search(request);
+  }, [location.key]);
+
+  function go(request: SearchRequest, state?: SearchNavigationState) {
+    const params = searchParamsFromRequest(request);
+    // Re-running the search already in the URL replaces its history entry instead of stacking a duplicate.
+    setSearchParams(params, { replace: params.toString() === searchParams.toString(), state });
+  }
 
   function handleSubmit() {
     // Any new submission (changed filters or page size) starts from page 1.
-    search({ ...form, page: 1 });
+    go({ ...form, page: 1 });
   }
 
   function handleReset() {
     setForm(EMPTY_FORM);
-    search({ ...EMPTY_FORM, page: 1 });
+    go({ ...EMPTY_FORM, page: 1 });
   }
 
   function handlePageChange(page: number) {
-    if (dataRequest) search({ ...dataRequest, page });
+    if (dataRequest) go({ ...dataRequest, page }, { keepForm: true });
   }
 
   const busy = status === "loading";
   const fieldErrors = groupFieldErrors(error);
+  const linkSearch = dataRequest ? searchParamsFromRequest(dataRequest).toString() : "";
 
   return (
-    <main className="app">
-      <header className="app__header">
-        <h1>Listing Search</h1>
-        <p>Filter listings, then rank them by how close they are to your budget and how recently they were listed.</p>
-      </header>
+    <main>
+      <Hero />
 
-      <SearchForm values={form} errors={fieldErrors} onChange={setForm} onSubmit={handleSubmit} onReset={handleReset} />
+      <div className="container search-panel">
+        <SearchForm values={form} errors={fieldErrors} onChange={setForm} onSubmit={handleSubmit} onReset={handleReset} />
+      </div>
 
-      <section className="results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
+      <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
         {error?.kind === "validation" && (
           <div className="alert alert--error" role="alert">
             <p>Please fix the following and search again:</p>
@@ -98,11 +140,25 @@ export function App() {
             ) : data.items.length === 0 ? (
               <p className="status">This page is past the last page of results. Go back to see listings.</p>
             ) : (
-              <ResultsTable listings={data.items} />
+              // Keyed by the search so each new set of results plays the fade-up once.
+              <ResultsGrid key={linkSearch} listings={data.items} linkSearch={linkSearch} />
             )}
-            <p className="results__footnote">Recency is measured from {data.referenceDate} (today, UTC).</p>
+            <p className="results__footnote">Recency is measured from {formatDate(data.referenceDate)} (today, UTC).</p>
           </>
         )}
+      </section>
+    </main>
+  );
+}
+
+function NotFound() {
+  return (
+    <main className="container detail-page">
+      <section className="empty-state">
+        <h1>Page not found</h1>
+        <p>
+          <Link to="/">Start a new search</Link>
+        </p>
       </section>
     </main>
   );

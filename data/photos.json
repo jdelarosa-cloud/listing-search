@@ -1,0 +1,122 @@
+{
+  "MLS_A:A1": [
+    {
+      "file": "MLS_A-A1-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A1-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_B:B7": [
+    {
+      "file": "MLS_B-B7-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_B-B7-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_A:A2": [
+    {
+      "file": "MLS_A-A2-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A2-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_B:B8": [
+    {
+      "file": "MLS_B-B8-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_B-B8-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_A:A3": [
+    {
+      "file": "MLS_A-A3-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A3-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_B:B9": [
+    {
+      "file": "MLS_B-B9-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_B-B9-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_A:A4": [
+    {
+      "file": "MLS_A-A4-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A4-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_B:B10": [
+    {
+      "file": "MLS_B-B10-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_B-B10-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_A:A5": [
+    {
+      "file": "MLS_A-A5-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A5-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_B:B11": [
+    {
+      "file": "MLS_B-B11-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_B-B11-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_A:A6": [
+    {
+      "file": "MLS_A-A6-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A6-interior.jpg",
+      "caption": "Interior"
+    }
+  ],
+  "MLS_A:A7": [
+    {
+      "file": "MLS_A-A7-exterior.jpg",
+      "caption": "Exterior"
+    },
+    {
+      "file": "MLS_A-A7-interior.jpg",
+      "caption": "Interior"
+    }
+  ]
+}

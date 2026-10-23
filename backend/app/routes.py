@@ -1,4 +1,4 @@
-"""HTTP layer: GET /api/listings.
+"""HTTP layer: GET /api/listings and GET /api/listings/{source}/{id}.
 
 Query parameters are taken as raw strings so that validation.py owns every
 parsing rule and can report all problems in one response.
@@ -7,12 +7,15 @@ parsing rule and can report all problems in one response.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from .scoring import ScoredListing
+from .scoring import ScoredListing, score_listing
 from .search import search_listings
-from .validation import parse_search_query
+from .validation import parse_search_query, parse_target_budget
+
+PHOTOS_URL_PATH = "/api/photos"  # main.py mounts the photos directory here
 
 router = APIRouter(prefix="/api")
 
@@ -36,6 +39,10 @@ def serialize(item: ScoredListing) -> dict[str, Any]:
         "listedDate": listing.listed_date.isoformat(),
         "status": listing.status,
         "description": listing.description,
+        "photos": [
+            {"url": f"{PHOTOS_URL_PATH}/{quote(photo.file)}", "caption": photo.caption}
+            for photo in listing.photos
+        ],
         "relevanceScore": item.score.total,
         "scoreBreakdown": {"budget": item.score.budget, "recency": item.score.recency},
     }
@@ -75,3 +82,19 @@ def get_listings(
         "totalPages": result.total_pages,
         "referenceDate": reference_date.isoformat(),
     }
+
+
+@router.get("/listings/{source}/{listing_id}")
+def get_listing(
+    request: Request,
+    source: str,
+    listing_id: str,
+    target_budget: str | None = Query(None, alias="targetBudget"),
+) -> dict[str, Any]:
+    budget = parse_target_budget(target_budget)
+    listing = request.app.state.listings_by_key.get(f"{source}:{listing_id}")
+    if listing is None:
+        raise HTTPException(status_code=404, detail=f"Listing {source}:{listing_id} not found")
+    reference_date = request.app.state.reference_date_provider()
+    scored = ScoredListing(listing, score_listing(listing, budget, reference_date))
+    return {**serialize(scored), "referenceDate": reference_date.isoformat()}

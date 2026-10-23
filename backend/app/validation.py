@@ -106,6 +106,25 @@ def _parse_text(value: str | None) -> str | None:
     return value.strip()
 
 
+def _check_target_budget(target_budget: float | None, errors: _Errors) -> None:
+    if target_budget is not None and target_budget <= 0:
+        errors.add("targetBudget", "targetBudget must be greater than 0")
+
+
+def parse_target_budget(value: str | None) -> float | None:
+    """Parse targetBudget on its own (the single-listing endpoint), with exactly
+    the rules and messages it has in a search.
+
+    Raises SearchValidationError naming targetBudget.
+    """
+    errors = _Errors()
+    target_budget = _parse_number("targetBudget", value, errors)
+    _check_target_budget(target_budget, errors)
+    if errors.items:
+        raise SearchValidationError(errors.items)
+    return target_budget
+
+
 def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
     """Parse and validate raw query-string values.
 
@@ -128,8 +147,7 @@ def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
         errors.add("maxPrice", "maxPrice must be 0 or greater")
     if min_bedrooms is not None and min_bedrooms < 0:
         errors.add("minBedrooms", "minBedrooms must be 0 or greater")
-    if target_budget is not None and target_budget <= 0:
-        errors.add("targetBudget", "targetBudget must be greater than 0")
+    _check_target_budget(target_budget, errors)
 
     if page is None:
         page = DEFAULT_PAGE

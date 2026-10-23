@@ -1,0 +1,55 @@
+import type { SearchFormValues, SearchRequest } from "./api/types";
+
+export const DEFAULT_PAGE_SIZE = "10";
+export const PAGE_SIZE_OPTIONS = ["5", "10", "25", "50"];
+
+export const EMPTY_FORM: SearchFormValues = {
+  minPrice: "",
+  maxPrice: "",
+  minBedrooms: "",
+  city: "",
+  keyword: "",
+  targetBudget: "",
+  pageSize: DEFAULT_PAGE_SIZE,
+};
+
+const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "keyword", "targetBudget"] as const;
+
+/**
+ * The page URL's query string for a search: filters trimmed and blanks left
+ * out, page size and page only when they differ from the defaults, so the
+ * plain unfiltered search is just "/".
+ */
+export function searchParamsFromRequest(request: SearchRequest): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const field of FILTER_FIELDS) {
+    const value = request[field].trim();
+    if (value !== "") params.set(field, value);
+  }
+  if (request.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", request.pageSize);
+  if (request.page !== 1) params.set("page", String(request.page));
+  return params;
+}
+
+/**
+ * Reads a search back out of the page URL. Filters pass through untouched so
+ * the API validates them as usual and a bad value is reported next to its
+ * field. A page size the form cannot show, or a page that is not a positive
+ * whole number, falls back to the default instead of producing an error the
+ * user has no input to fix.
+ */
+export function requestFromSearchParams(params: URLSearchParams): SearchRequest {
+  const request: SearchRequest = { ...EMPTY_FORM, page: 1 };
+  for (const field of FILTER_FIELDS) request[field] = params.get(field) ?? "";
+  const pageSize = params.get("pageSize");
+  if (pageSize !== null && PAGE_SIZE_OPTIONS.includes(pageSize)) request.pageSize = pageSize;
+  const page = params.get("page");
+  if (page !== null && /^[1-9][0-9]*$/.test(page)) request.page = Number(page);
+  return request;
+}
+
+export function formFromRequest(request: SearchRequest): SearchFormValues {
+  const form: SearchFormValues = { ...EMPTY_FORM, pageSize: request.pageSize };
+  for (const field of FILTER_FIELDS) form[field] = request[field];
+  return form;
+}

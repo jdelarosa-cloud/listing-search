@@ -2,6 +2,14 @@
 
 `create_app()` lets tests inject their own listings and a fixed reference
 date. The module-level `app` is what uvicorn runs: `uvicorn app.main:app`.
+
+Configuration (environment variables, all optional):
+- LISTINGS_DATA_PATH    the listings JSON (default data/sample_listings.json)
+- LISTINGS_PHOTOS_PATH  the photo manifest (default photos.json next to the listings)
+- LISTINGS_PHOTOS_DIR   the photo files, served at /api/photos (default photos/ next
+                        to the listings)
+A default that does not exist means "no photos"; an explicitly set path that
+does not exist fails at startup.
 """
 
 from __future__ import annotations
@@ -15,11 +23,12 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .models import Listing
-from .repository import DEFAULT_DATA_PATH, load_listings
-from .routes import router
+from .repository import DEFAULT_DATA_PATH, PHOTOS_DIR_NAME, load_listings
+from .routes import PHOTOS_URL_PATH, router
 from .validation import SearchValidationError
 
 
@@ -82,17 +91,24 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
     return error_response(500, "internal_error", "The server hit an unexpected error. Try again later.")
 
 
+def _env_path(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
+    return Path(value) if value else None
+
+
 def create_app(
     listings: list[Listing] | None = None,
     reference_date_provider: Callable[[], date] | None = None,
     data_path: Path | None = None,
+    photos_dir: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Listing Search Service", version="1.0.0")
 
+    path = data_path or _env_path("LISTINGS_DATA_PATH") or DEFAULT_DATA_PATH
     if listings is None:
-        path = data_path or Path(os.environ.get("LISTINGS_DATA_PATH", DEFAULT_DATA_PATH))
-        listings = load_listings(path)
+        listings = load_listings(path, _env_path("LISTINGS_PHOTOS_PATH"))
     app.state.listings = listings
+    app.state.listings_by_key = {listing.key: listing for listing in listings}
     app.state.reference_date_provider = reference_date_provider or today_utc
 
     # Only needed when the frontend is served from a different origin than the
@@ -108,6 +124,16 @@ def create_app(
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)
     app.include_router(router)
+
+    configured_photos_dir = photos_dir or _env_path("LISTINGS_PHOTOS_DIR")
+    directory = configured_photos_dir or path.parent / PHOTOS_DIR_NAME
+    # StaticFiles raises at construction if the directory is missing, which is
+    # what we want for a configured directory; a missing default just means no
+    # photos (requests under /api/photos then 404 like any unknown path).
+    if configured_photos_dir is not None or directory.is_dir():
+        # A missing file raises Starlette's HTTPException(404) inside the mount,
+        # so http_exception_handler gives it the common error envelope too.
+        app.mount(PHOTOS_URL_PATH, StaticFiles(directory=directory), name="photos")
     return app
 
 

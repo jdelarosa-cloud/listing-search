@@ -9,6 +9,7 @@ from app.validation import (
     SearchQuery,
     SearchValidationError,
     parse_search_query,
+    parse_target_budget,
 )
 
 
@@ -147,3 +148,17 @@ def test_equal_min_and_max_price_is_allowed():
 def test_all_problems_are_reported_together():
     grouped = errors_for({"minPrice": "abc", "minBedrooms": "-2", "pageSize": "0", "targetBudget": "0"})
     assert set(grouped) == {"minPrice", "minBedrooms", "pageSize", "targetBudget"}
+
+
+@pytest.mark.parametrize("value,expected", [(None, None), ("", None), ("  ", None), (" 500000 ", 500_000.0), (".5", 0.5)])
+def test_parse_target_budget_alone_accepts_what_search_accepts(value, expected):
+    assert parse_target_budget(value) == expected
+
+
+@pytest.mark.parametrize("value", ["abc", "1e5", "4_00_000", "0", "-1", "nan"])
+def test_parse_target_budget_alone_rejects_what_search_rejects(value):
+    with pytest.raises(SearchValidationError) as excinfo:
+        parse_target_budget(value)
+    assert [(e.field, e.message) for e in excinfo.value.errors] == [
+        ("targetBudget", errors_for({"targetBudget": value})["targetBudget"][0])
+    ]

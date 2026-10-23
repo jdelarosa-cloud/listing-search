@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.models import Photo
 
 from .factories import REFERENCE_DATE, make_listing
 
 ITEM_FIELDS = {
     "key", "id", "source", "address", "city", "state", "zip", "price", "bedrooms", "bathrooms",
-    "sqft", "latitude", "longitude", "listedDate", "status", "description", "relevanceScore",
-    "scoreBreakdown",
+    "sqft", "latitude", "longitude", "listedDate", "status", "description", "photos",
+    "relevanceScore", "scoreBreakdown",
 }
+JPEG_MAGIC = b"\xff\xd8"
 
 
 @pytest.fixture
@@ -178,3 +182,207 @@ def test_tied_scores_fall_back_to_documented_order():
     client = TestClient(create_app(listings=listings, reference_date_provider=lambda: ref))
     keys = [i["key"] for i in client.get("/api/listings").json()["items"]]
     assert keys == ["MLS_A:9", "MLS_B:1", "MLS_B:2", "MLS_A:5"]
+
+
+# --- photos -------------------------------------------------------------------
+
+
+def test_search_items_carry_their_photo_urls(client):
+    items = client.get("/api/listings", params={"targetBudget": "500000", "pageSize": "3"}).json()["items"]
+
+    assert len(items) == 3
+    for item in items:
+        stem = f"{item['source']}-{item['id']}"
+        assert item["photos"] == [
+            {"url": f"/api/photos/{stem}-exterior.jpg", "caption": "Exterior"},
+            {"url": f"/api/photos/{stem}-interior.jpg", "caption": "Interior"},
+        ]
+
+
+def test_photo_urls_serve_the_jpeg_files(client):
+    item = client.get("/api/listings", params={"targetBudget": "500000", "pageSize": "3"}).json()["items"][0]
+
+    for photo in item["photos"]:
+        response = client.get(photo["url"])
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+        assert response.content.startswith(JPEG_MAGIC)
+
+
+def test_unknown_photo_is_a_404_in_the_common_error_shape(client):
+    response = client.get("/api/photos/MLS_Z-Z9-exterior.jpg")
+    assert response.status_code == 404
+    assert response.json() == {"error": "not_found", "message": "Not Found", "details": []}
+
+
+def test_photo_path_cannot_escape_the_photos_directory(client):
+    assert client.get("/api/photos/..%2Fsample_listings.json").status_code == 404
+
+
+def test_listing_without_photos_serializes_an_empty_list():
+    client = TestClient(create_app(listings=[make_listing()], reference_date_provider=lambda: REFERENCE_DATE))
+    assert client.get("/api/listings").json()["items"][0]["photos"] == []
+
+
+def test_photo_file_names_are_url_encoded():
+    listing = make_listing(photos=(Photo(file="front door.jpg", caption="Exterior"),))
+    client = TestClient(create_app(listings=[listing], reference_date_provider=lambda: REFERENCE_DATE))
+    assert client.get("/api/listings").json()["items"][0]["photos"][0]["url"] == "/api/photos/front%20door.jpg"
+
+
+def _dataset_dir(tmp_path: Path) -> Path:
+    record = {
+        "id": "1", "source": "MLS_A", "address": "x", "city": "c", "state": "s", "zip": "z",
+        "price": 1, "bedrooms": 1, "bathrooms": 1, "sqft": 1, "latitude": 0, "longitude": 0,
+        "listedDate": "2026-01-01", "status": "active", "description": "d",
+    }
+    (tmp_path / "listings.json").write_text(json.dumps([record]))
+    return tmp_path
+
+
+def test_photo_manifest_and_directory_default_to_the_listings_folder(tmp_path: Path):
+    directory = _dataset_dir(tmp_path)
+    (directory / "photos.json").write_text(json.dumps({"MLS_A:1": [{"file": "one.jpg", "caption": "Exterior"}]}))
+    (directory / "photos").mkdir()
+    (directory / "photos" / "one.jpg").write_bytes(JPEG_MAGIC + b"local")
+
+    client = TestClient(create_app(data_path=directory / "listings.json"))
+    url = client.get("/api/listings").json()["items"][0]["photos"][0]["url"]
+
+    assert url == "/api/photos/one.jpg"
+    assert client.get(url).content == JPEG_MAGIC + b"local"
+
+
+def test_photo_paths_can_be_overridden_by_environment(tmp_path: Path, monkeypatch):
+    directory = _dataset_dir(tmp_path)
+    (directory / "manifest-elsewhere.json").write_text(json.dumps({"MLS_A:1": [{"file": "two.jpg", "caption": "Exterior"}]}))
+    (directory / "images").mkdir()
+    (directory / "images" / "two.jpg").write_bytes(JPEG_MAGIC + b"env")
+    monkeypatch.setenv("LISTINGS_DATA_PATH", str(directory / "listings.json"))
+    monkeypatch.setenv("LISTINGS_PHOTOS_PATH", str(directory / "manifest-elsewhere.json"))
+    monkeypatch.setenv("LISTINGS_PHOTOS_DIR", str(directory / "images"))
+
+    client = TestClient(create_app())
+    url = client.get("/api/listings").json()["items"][0]["photos"][0]["url"]
+
+    assert url == "/api/photos/two.jpg"
+    assert client.get(url).content == JPEG_MAGIC + b"env"
+
+
+def test_missing_default_photos_directory_still_starts_and_404s_photos(tmp_path: Path):
+    directory = _dataset_dir(tmp_path)
+
+    client = TestClient(create_app(data_path=directory / "listings.json"))
+
+    assert client.get("/api/listings").json()["items"][0]["photos"] == []
+    assert client.get("/api/photos/anything.jpg").json()["error"] == "not_found"
+
+
+def test_configured_photos_directory_that_does_not_exist_fails_at_startup(tmp_path: Path, monkeypatch):
+    directory = _dataset_dir(tmp_path)
+    monkeypatch.setenv("LISTINGS_PHOTOS_DIR", str(directory / "no-such-dir"))
+
+    with pytest.raises(RuntimeError):
+        create_app(data_path=directory / "listings.json")
+
+
+# --- GET /api/listings/{source}/{id} -----------------------------------------
+
+
+def test_detail_returns_one_listing_scored_for_the_budget(client):
+    response = client.get("/api/listings/MLS_A/A2", params={"targetBudget": "500000"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == ITEM_FIELDS | {"referenceDate"}
+    assert (body["key"], body["address"], body["city"]) == ("MLS_A:A2", "456 Oak Ave", "Springfield")
+    assert round(body["relevanceScore"], 3) == 0.845
+    assert body["scoreBreakdown"]["budget"] == pytest.approx(0.9)
+    assert body["scoreBreakdown"]["recency"] == pytest.approx(1 - 51 / 180)
+    assert [p["url"] for p in body["photos"]] == ["/api/photos/MLS_A-A2-exterior.jpg", "/api/photos/MLS_A-A2-interior.jpg"]
+    assert body["referenceDate"] == "2026-10-23"
+
+
+def test_detail_matches_the_same_listing_in_search_results(client):
+    params = {"targetBudget": "500000", "city": "Springfield"}
+    from_search = next(i for i in client.get("/api/listings", params=params).json()["items"] if i["key"] == "MLS_B:B8")
+    detail = client.get("/api/listings/MLS_B/B8", params={"targetBudget": "500000"}).json()
+
+    assert {k: v for k, v in detail.items() if k != "referenceDate"} == from_search
+
+
+@pytest.mark.parametrize("params", [{}, {"targetBudget": "   "}])
+def test_detail_without_a_budget_is_scored_on_recency_alone(client, params):
+    body = client.get("/api/listings/MLS_A/A2", params=params).json()
+
+    assert body["scoreBreakdown"]["budget"] is None
+    assert body["relevanceScore"] == body["scoreBreakdown"]["recency"] == pytest.approx(1 - 51 / 180)
+
+
+def test_detail_uses_the_reference_date_provider():
+    listing = make_listing(listed_date=date(2026, 1, 1))
+    client = TestClient(create_app(listings=[listing], reference_date_provider=lambda: date(2026, 1, 1) + timedelta(days=90)))
+
+    body = client.get("/api/listings/MLS_A/A1").json()
+
+    assert body["referenceDate"] == "2026-04-01"
+    assert body["scoreBreakdown"]["recency"] == pytest.approx(0.5)
+
+
+def test_detail_identifies_the_listing_by_source_and_id():
+    listings = [
+        make_listing(id="42", source="MLS_A", address="Feed A house"),
+        make_listing(id="42", source="MLS_B", address="Feed B house"),
+    ]
+    client = TestClient(create_app(listings=listings, reference_date_provider=lambda: REFERENCE_DATE))
+
+    assert client.get("/api/listings/MLS_B/42").json()["address"] == "Feed B house"
+
+
+@pytest.mark.parametrize("path", ["/api/listings/MLS_A/nope", "/api/listings/MLS_C/A2", "/api/listings/mls_a/A2"])
+def test_detail_for_an_unknown_listing_is_a_404_in_the_common_error_shape(client, path):
+    response = client.get(path)
+
+    assert response.status_code == 404
+    source, listing_id = path.rsplit("/", 2)[-2:]
+    assert response.json() == {
+        "error": "not_found",
+        "message": f"Listing {source}:{listing_id} not found",
+        "details": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "value,message",
+    [
+        ("abc", "targetBudget must be a number"),
+        ("1e5", "targetBudget must be a number"),
+        ("0", "targetBudget must be greater than 0"),
+        ("-5", "targetBudget must be greater than 0"),
+    ],
+)
+def test_detail_rejects_a_bad_budget_with_the_validation_envelope(client, value, message):
+    response = client.get("/api/listings/MLS_A/A2", params={"targetBudget": value})
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": "validation_error",
+        "message": "One or more query parameters are invalid.",
+        "details": [{"field": "targetBudget", "message": message}],
+    }
+
+
+def test_detail_reports_the_same_budget_error_as_search(client):
+    from_search = client.get("/api/listings", params={"targetBudget": "4_00_000"}).json()
+    from_detail = client.get("/api/listings/MLS_A/A2", params={"targetBudget": "4_00_000"}).json()
+    assert from_detail == from_search
+
+
+def test_detail_validates_the_budget_before_looking_up_the_listing(client):
+    assert client.get("/api/listings/MLS_A/nope", params={"targetBudget": "abc"}).status_code == 400
+
+
+def test_detail_only_answers_get(client):
+    response = client.post("/api/listings/MLS_A/A2")
+    assert response.status_code == 405
+    assert response.json()["error"] == "method_not_allowed"

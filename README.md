@@ -2,8 +2,8 @@
 
 A small full-stack property-listing search: a **Python + FastAPI** API over the sample
 `sample_listings.json` (held in memory, no database) and a **React + TypeScript** UI that
-filters listings, ranks them by relevance (budget closeness + recency) and pages through
-the results.
+filters listings, ranks them by relevance (budget closeness + recency), pages through
+the results as photo cards, and opens a detail page per listing.
 
 Contents
 
@@ -14,6 +14,7 @@ Contents
 5. [Scoring](#5-scoring)
 6. [Assumptions and trade-offs](#6-assumptions-and-trade-offs)
 8. [Project layout](#8-project-layout)
+10. [Design](#10-design)
 
 ---
 
@@ -54,6 +55,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Try it: http://127.0.0.1:8000/api/listings?city=Springfield&targetBudget=500000
+and http://127.0.0.1:8000/api/listings/MLS_A/A2?targetBudget=500000
 (interactive docs at http://127.0.0.1:8000/docs).
 
 **Terminal 2: UI on http://localhost:5173**
@@ -65,22 +67,27 @@ npm run dev
 ```
 
 Open http://localhost:5173. The page loads all listings on start; enter filters and press
-**Search**, or **Reset** to clear them.
+**Search**, or **Reset** to clear them. Click a card to open that listing's page
+(`/listing/<source>/<id>`); **Back to results** returns to the same search and page. The
+search lives in the URL (`/?city=Springfield&targetBudget=500000&page=2`), so a search can
+be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (139 tests: repository, validation, filtering, scoring, pagination, search
-pipeline, HTTP contract):
+Backend (184 tests: repository and photo manifest, validation, filtering, scoring,
+pagination, search pipeline, HTTP contract including the single-listing endpoint and photo
+serving):
 
 ```bash
 cd backend
 pytest
 ```
 
-Frontend (21 tests: API client, rendering, filter submission, pagination, validation
-error, network error, results kept through errors, no-results, loading, stale-response
-guard, reset), plus type
-checking and a production build:
+Frontend (71 tests: API client for search and single listing, search state in the URL,
+formatting helpers, cards, filter submission, pagination, browser Back, validation error,
+network error, results kept through errors, no-results, loading, stale-response guard,
+reset, photo fallback, card to detail and back, detail page fields / photos / score
+explanation / 404 / errors), plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -137,6 +144,10 @@ ranked list.
       "listedDate": "2026-09-02",
       "status": "active",
       "description": "Updated kitchen, fenced yard, close to schools.",
+      "photos": [
+        { "url": "/api/photos/MLS_A-A2-exterior.jpg", "caption": "Exterior" },
+        { "url": "/api/photos/MLS_A-A2-interior.jpg", "caption": "Interior" }
+      ],
       "relevanceScore": 0.845,
       "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 }
     }
@@ -150,7 +161,10 @@ ranked list.
 ```
 
 - `key` is `source:id`. `id` is only unique within a feed, so `source` + `id` is the
-  record identity (and the React row key).
+  record identity (and the React key of each result card).
+- `photos` lists the listing's photos in manifest order (exterior first, then interior), each
+  with a `url` the API serves (see `GET /api/photos/{file}` below) and a `caption`. A listing
+  with no photos has `"photos": []`.
 - `relevanceScore` is **unrounded**; the UI rounds to 3 decimals for display.
 - `totalPages = ceil(total / pageSize)`, so it is `0` when nothing matches.
 - A valid filter that matches nothing is a **200 with `items: []`, `total: 0`**, not an error.
@@ -179,9 +193,53 @@ ranked list.
 | Status | `error`              | When                                                  |
 | ------ | -------------------- | ----------------------------------------------------- |
 | 400    | `validation_error`   | bad query parameters; `details` names each field      |
-| 404    | `not_found`          | unknown path                                          |
+| 404    | `not_found`          | unknown path, unknown listing, or unknown photo file  |
 | 405    | `method_not_allowed` | e.g. `POST /api/listings` (`Allow` header is set)     |
 | 500    | `internal_error`     | a bug; the exception text is logged, never returned   |
+
+### `GET /api/listings/{source}/{id}`
+
+One listing by its identity (`source` + `id`, both case-sensitive), scored exactly as it
+would be in a search.
+
+| Parameter      | Type   | Default | Rule                                                        |
+| -------------- | ------ | ------- | ----------------------------------------------------------- |
+| `targetBudget` | number | none    | same rule and same error messages as in `GET /api/listings` |
+
+**Success (200)**: the same object as one search item, plus the `referenceDate` it was
+scored on. `GET /api/listings/MLS_A/A2?targetBudget=500000`:
+
+```json
+{
+  "key": "MLS_A:A2",
+  "id": "A2",
+  "source": "MLS_A",
+  "address": "456 Oak Ave",
+  "...": "every other field of a search item, photos included",
+  "relevanceScore": 0.845,
+  "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 },
+  "referenceDate": "2026-10-23"
+}
+```
+
+Without `targetBudget` the score is recency only and `scoreBreakdown.budget` is `null`,
+as in a search.
+
+**Unknown listing (404)**: `GET /api/listings/MLS_A/nope`
+
+```json
+{ "error": "not_found", "message": "Listing MLS_A:nope not found", "details": [] }
+```
+
+**Bad `targetBudget` (400)**: the validation envelope, e.g.
+`{"error": "validation_error", "message": "One or more query parameters are invalid.",
+"details": [{"field": "targetBudget", "message": "targetBudget must be a number"}]}`.
+`targetBudget` is checked before the listing is looked up.
+
+### `GET /api/photos/{file}`
+
+Serves the JPEGs named in the photo manifest (the `url`s in `photos`). A file that does not
+exist is a 404 in the common error envelope.
 
 ## 5. Scoring
 
@@ -246,6 +304,15 @@ first: purely newest-first.
   `LISTINGS_DATA_PATH` (defaults to `data/sample_listings.json`). Bad data (unparseable
   date, duplicate `source`+`id`) fails fast at startup instead of surfacing as a wrong
   search result later.
+- **Photos come from a manifest, not from the listings file.** `data/photos.json` maps
+  `source:id` to `[{file, caption}]`; the files live in `data/photos/` and are served at
+  `/api/photos/`. Both default to the folder the listings file is in and can be moved with
+  `LISTINGS_PHOTOS_PATH` (manifest) and `LISTINGS_PHOTOS_DIR` (directory). A listing with no
+  manifest entry simply has no photos; a manifest entry for a listing that does not exist
+  fails fast at startup (the manifest and the dataset have drifted apart). A missing
+  *default* manifest or directory means "no photos"; an explicitly configured path that does
+  not exist fails at startup. A photo file that is missing on disk is not checked: its URL
+  404s and the UI shows a placeholder with the address initials.
 - **Every supplied record is kept.** Pending listings and the near-duplicate pairs across
   MLS_A / MLS_B are all returned. No status filter and no de-duplication, because no
   requirement asks for either; both are easy to add as another predicate in
@@ -278,8 +345,15 @@ first: purely newest-first.
   loading for the same reason: a new search supersedes a slow one.
 - **A failed search never discards results.** The hook keeps the last successful response
   (and the request that produced it) through a 400 or a network error, so a typo in one
-  field does not blank the page; the error alert says the table is from the previous search,
-  and Previous/Next page through *that* search, not the rejected one.
+  field does not blank the page; the error alert says the cards are from the previous search,
+  and Previous/Next page through *that* search, not the rejected one. The cards link to
+  their detail pages with the query string of that search too, so a listing opened after a
+  rejected search is still scored against the budget of the results on screen.
+- **The search lives in the URL.** Every Search, page change and Reset writes the query
+  string, and the page runs whatever search the URL describes (on load, on the back link
+  from a listing, on browser Back/Forward). The detail page carries the same query string,
+  uses its `targetBudget` for the score, and its back link is `/?<same query>`. The results
+  are kept above the routes, so they are on screen again at once while the search re-runs.
 - **No ESLint / formatter configured**, to keep the project small; types are checked with
   `tsc` and tests run under Vitest.
 
@@ -288,27 +362,71 @@ first: purely newest-first.
 ```
 backend/
   app/
-    main.py         app factory (create_app), CORS, 400 handler; `uvicorn app.main:app`
-    routes.py       GET /api/listings: raw params -> validation -> search -> JSON
-    validation.py   parse_search_query: defaults, limits, all errors at once
+    main.py         app factory (create_app), CORS, error handlers, /api/photos static mount;
+                    `uvicorn app.main:app`
+    routes.py       GET /api/listings and GET /api/listings/{source}/{id}: raw params ->
+                    validation -> search / lookup -> JSON (photo URLs built here)
+    validation.py   parse_search_query, parse_target_budget: defaults, limits, all errors at once
     filtering.py    one predicate per filter, applied together
     scoring.py      budget/recency formulas, weights, rank order
     pagination.py   slice a ranked list into a Page
     search.py       filter -> score -> rank -> paginate
-    repository.py   load the JSON file; enforce source+id uniqueness
-    models.py       Listing dataclass
+    repository.py   load the JSON file and the photo manifest; enforce source+id uniqueness
+                    and that every manifest key names a listing
+    models.py       Listing and Photo dataclasses
   tests/            one test module per module above, plus test_api.py (HTTP contract)
   requirements.txt / requirements-dev.txt   pinned dependencies
 frontend/
+  index.html                    Google Fonts link (Fraunces, Nunito Sans)
   src/
-    App.tsx                     form state, submit / reset / page changes, error alerts
+    main.tsx                    BrowserRouter around App
+    App.tsx                     routes (/ and /listing/:source/:id); the search page: URL <->
+                                form state, submit / reset / page changes, error alerts
+    searchState.ts              search <-> page-URL query string, form defaults
+    format.ts                   price / score (rounded here only) / date formatting, alt text,
+                                initials, detail and map URLs
     hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard, last good result
-    api/listingsClient.ts       query-string building, fetch, error mapping
+    hooks/useListingDetail.ts   one listing: fetch, abort, not-found / error states
+    api/listingsClient.ts       query-string building, fetch, error mapping (searchListings,
+                                getListing)
     api/types.ts                request/response types (mirror the API contract)
+    pages/ListingDetail.tsx     the detail page: back link, gallery, facts, description,
+                                location, why this match
+    components/Hero.tsx         headline band above the search card
     components/SearchForm.tsx   labelled inputs, Search / Reset
-    components/ResultsTable.tsx address, price, bedrooms, score (rounded here only)
+    components/ResultsGrid.tsx  the card grid and its staggered fade-up
+    components/ListingCard.tsx  one result: photo, price, beds / baths / sqft, address, status
+    components/MatchBadge.tsx   the relevance score badge
+    components/ListingPhoto.tsx photo with initials fallback; pending / sold ribbon
+    components/PhotoGallery.tsx exterior large, interior beside it
+    components/FactsStrip.tsx   beds, baths, sqft, status, listed date, source + id
+    components/WhyThisMatch.tsx budget and recency components in plain English
     components/Pagination.tsx   count, "Page x of y", Previous / Next
+    styles.css                  palette variables, layout, motion
   package.json / package-lock.json
 data/sample_listings.json       the supplied dataset (unchanged)
+data/photos.json                photo manifest: source:id -> [{file, caption}]
+data/photos/                    24 JPEGs, an exterior and an interior per listing
 ```
 
+## 10. Design
+
+The UI aims for a warm, calm home-search feel: restraint and precise spacing rather than
+effects.
+
+- **Palette** (CSS variables at the top of `styles.css`, used for every colour): linen page
+  background `#FAF7F2`, ink text `#1E2A26`, deep forest green `#1F4D3A` for the header, hero,
+  headings and buttons, a terracotta accent `#D9734A` for the match badge and the primary
+  button's hover, and sage `#DCE6DF` for chips, dividers and photo placeholders. Cards are
+  white with a soft warm shadow. Text pairs are at least 4.5:1; that is why the badge and the
+  hovered button put ink, not white, on terracotta.
+- **Type**: Fraunces, a soft serif, for the hero headline, prices and page titles; Nunito
+  Sans for body text and controls. Both load from Google Fonts in `index.html`, with
+  serif / sans-serif system fallbacks.
+- **Layout**: a green hero with the search form as one white card overlapping its bottom
+  edge; results in a 1 / 2 / 3-column grid at 0 / 640 / 1024 px, 12 px radius, 4:3 photos.
+  The detail page puts the exterior large with the interior beside it (stacked on phones),
+  price and address in Fraunces, a facts strip, the description and location, and a "Why
+  this match" panel.
+- **Motion**: one staggered fade-up of the cards per result load and a gentle photo zoom on
+  card hover, both CSS only and both switched off under `prefers-reduced-motion`.

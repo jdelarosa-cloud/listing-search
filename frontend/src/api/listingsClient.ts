@@ -1,4 +1,4 @@
-import type { FieldError, SearchFormValues, SearchRequest, SearchResponse } from "./types";
+import type { FieldError, ListingDetailResponse, SearchFormValues, SearchRequest, SearchResponse } from "./types";
 
 /** The API rejected the parameters (HTTP 400) and said which ones. */
 export class ApiValidationError extends Error {
@@ -19,6 +19,19 @@ export class ApiRequestError extends Error {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
+  }
+}
+
+/** There is no listing with that source + id (HTTP 404 from the single-listing endpoint). */
+export class ApiNotFoundError extends Error {
+  readonly source: string;
+  readonly id: string;
+
+  constructor(source: string, id: string) {
+    super(`Listing ${source}:${id} was not found.`);
+    this.name = "ApiNotFoundError";
+    this.source = source;
+    this.id = id;
   }
 }
 
@@ -48,16 +61,37 @@ export function isAbortError(error: unknown): boolean {
 }
 
 export async function searchListings(request: SearchRequest, signal?: AbortSignal): Promise<SearchResponse> {
-  let response: Response;
+  const response = await callApi(`/api/listings?${buildQueryString(request)}`, signal, "search again");
+  return readResult<SearchResponse>(response);
+}
+
+/** One listing by its identity, scored against `targetBudget` (recency only when it is blank or omitted). */
+export async function getListing(
+  source: string,
+  id: string,
+  targetBudget?: string,
+  signal?: AbortSignal,
+): Promise<ListingDetailResponse> {
+  const budget = targetBudget?.trim() ?? "";
+  const query = budget === "" ? "" : `?${new URLSearchParams({ targetBudget: budget })}`;
+  const url = `/api/listings/${encodeURIComponent(source)}/${encodeURIComponent(id)}${query}`;
+  const response = await callApi(url, signal, "reload the page");
+  if (response.status === 404) throw new ApiNotFoundError(source, id);
+  return readResult<ListingDetailResponse>(response);
+}
+
+async function callApi(url: string, signal: AbortSignal | undefined, retry: string): Promise<Response> {
   try {
-    response = await fetch(`/api/listings?${buildQueryString(request)}`, { signal });
+    return await fetch(url, { signal });
   } catch (error) {
     if (isAbortError(error)) throw error;
     throw new ApiRequestError(
-      "Could not reach the listings API. Make sure the backend is running on http://127.0.0.1:8000, then search again.",
+      `Could not reach the listings API. Make sure the backend is running on http://127.0.0.1:8000, then ${retry}.`,
     );
   }
+}
 
+async function readResult<T>(response: Response): Promise<T> {
   if (response.status === 400) {
     // Only our API's own 400 carries `details`; a proxy or gateway 400 (often
     // HTML, not JSON) is reported as a request error instead of crashing on parse.
@@ -68,7 +102,7 @@ export async function searchListings(request: SearchRequest, signal?: AbortSigna
   if (!response.ok) {
     throw new ApiRequestError(`The listings API returned an unexpected error (HTTP ${response.status}). Try again.`, response.status);
   }
-  const body = await readJson<SearchResponse>(response);
+  const body = await readJson<T>(response);
   if (!body) throw new ApiRequestError("The listings API returned an unreadable response. Try again.", response.status);
   return body;
 }
