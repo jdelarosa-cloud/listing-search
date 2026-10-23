@@ -1,0 +1,30 @@
+"""Filter predicates. A listing is kept only if it passes every supplied filter.
+
+- Numeric filters are inclusive (price == minPrice matches).
+- city: exact match after trimming, case-insensitive.
+- keyword: case-insensitive substring of description.
+- A filter that is None is not applied.
+"""
+
+from __future__ import annotations
+
+from .models import Listing
+from .validation import SearchQuery
+
+
+def matches(listing: Listing, query: SearchQuery) -> bool:
+    if query.min_price is not None and listing.price < query.min_price:
+        return False
+    if query.max_price is not None and listing.price > query.max_price:
+        return False
+    if query.min_bedrooms is not None and listing.bedrooms < query.min_bedrooms:
+        return False
+    if query.city is not None and listing.city.strip().casefold() != query.city.casefold():
+        return False
+    if query.keyword is not None and query.keyword.casefold() not in listing.description.casefold():
+        return False
+    return True
+
+
+def apply_filters(listings: list[Listing], query: SearchQuery) -> list[Listing]:
+    return [listing for listing in listings if matches(listing, query)]

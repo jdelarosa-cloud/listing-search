@@ -1,0 +1,165 @@
+"""Turns raw query-string values into a typed SearchQuery.
+
+All problems are collected and reported together in one SearchValidationError,
+so the client can show every message at once instead of fixing them one by one.
+
+Rules (documented in the README):
+- Blank optional inputs mean "no filter".
+- Numbers are plain ASCII decimals: an optional sign, digits, an optional
+  decimal point. No exponent ("1e5"), digit separators ("4_00_000"),
+  non-ASCII digits or hex. Python's float()/int() accept all of those, so the
+  text is checked against a regex first. Prices must be >= 0. minBedrooms
+  must be a whole number >= 0. targetBudget, when supplied, must be > 0.
+- page defaults to 1 and pageSize to 10; both must be whole numbers >= 1 and
+  pageSize is capped at 100.
+- minPrice must not be greater than maxPrice.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+DEFAULT_PAGE = 1
+DEFAULT_PAGE_SIZE = 10
+MAX_PAGE_SIZE = 100
+
+# [0-9] rather than \d: \d also matches non-ASCII digits (e.g. Arabic-Indic),
+# which int()/float() would happily convert. Fullmatch, so no trailing junk.
+_WHOLE_NUMBER = re.compile(r"[+-]?[0-9]+")
+_DECIMAL_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+
+
+@dataclass(frozen=True)
+class SearchQuery:
+    min_price: float | None = None
+    max_price: float | None = None
+    min_bedrooms: int | None = None
+    city: str | None = None
+    keyword: str | None = None
+    target_budget: float | None = None
+    page: int = DEFAULT_PAGE
+    page_size: int = DEFAULT_PAGE_SIZE
+
+
+@dataclass(frozen=True)
+class FieldError:
+    field: str
+    message: str
+
+
+class SearchValidationError(Exception):
+    def __init__(self, errors: list[FieldError]):
+        super().__init__("; ".join(f"{e.field}: {e.message}" for e in errors))
+        self.errors = errors
+
+
+def _is_blank(value: str | None) -> bool:
+    return value is None or value.strip() == ""
+
+
+def _format_number(value: float) -> str:
+    return f"{int(value):,}" if value == int(value) else f"{value:,.2f}"
+
+
+class _Errors:
+    def __init__(self) -> None:
+        self.items: list[FieldError] = []
+
+    def add(self, field: str, message: str) -> None:
+        self.items.append(FieldError(field, message))
+
+
+def _parse_number(field: str, value: str | None, errors: _Errors) -> float | None:
+    if _is_blank(value):
+        return None
+    assert value is not None
+    text = value.strip()
+    if not _DECIMAL_NUMBER.fullmatch(text):
+        errors.add(field, f"{field} must be a number")
+        return None
+    number = float(text)
+    if not math.isfinite(number):
+        # Only reachable by overflow (hundreds of digits); "inf"/"nan" fail the regex.
+        errors.add(field, f"{field} must be a finite number")
+        return None
+    return number
+
+
+def _parse_whole_number(field: str, value: str | None, errors: _Errors) -> int | None:
+    if _is_blank(value):
+        return None
+    assert value is not None
+    text = value.strip()
+    if not _WHOLE_NUMBER.fullmatch(text):
+        errors.add(field, f"{field} must be a whole number")
+        return None
+    return int(text)
+
+
+def _parse_text(value: str | None) -> str | None:
+    if _is_blank(value):
+        return None
+    assert value is not None
+    return value.strip()
+
+
+def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
+    """Parse and validate raw query-string values.
+
+    Raises SearchValidationError listing every invalid field.
+    """
+    errors = _Errors()
+
+    min_price = _parse_number("minPrice", raw.get("minPrice"), errors)
+    max_price = _parse_number("maxPrice", raw.get("maxPrice"), errors)
+    min_bedrooms = _parse_whole_number("minBedrooms", raw.get("minBedrooms"), errors)
+    target_budget = _parse_number("targetBudget", raw.get("targetBudget"), errors)
+    page = _parse_whole_number("page", raw.get("page"), errors)
+    page_size = _parse_whole_number("pageSize", raw.get("pageSize"), errors)
+    city = _parse_text(raw.get("city"))
+    keyword = _parse_text(raw.get("keyword"))
+
+    if min_price is not None and min_price < 0:
+        errors.add("minPrice", "minPrice must be 0 or greater")
+    if max_price is not None and max_price < 0:
+        errors.add("maxPrice", "maxPrice must be 0 or greater")
+    if min_bedrooms is not None and min_bedrooms < 0:
+        errors.add("minBedrooms", "minBedrooms must be 0 or greater")
+    if target_budget is not None and target_budget <= 0:
+        errors.add("targetBudget", "targetBudget must be greater than 0")
+
+    if page is None:
+        page = DEFAULT_PAGE
+    elif page < 1:
+        errors.add("page", "page must be 1 or greater")
+
+    if page_size is None:
+        page_size = DEFAULT_PAGE_SIZE
+    elif page_size < 1:
+        errors.add("pageSize", "pageSize must be 1 or greater")
+    elif page_size > MAX_PAGE_SIZE:
+        errors.add("pageSize", f"pageSize must be at most {MAX_PAGE_SIZE}")
+
+    if min_price is not None and max_price is not None and min_price > max_price:
+        errors.add(
+            "minPrice",
+            f"minPrice ({_format_number(min_price)}) must not be greater than "
+            f"maxPrice ({_format_number(max_price)})",
+        )
+
+    if errors.items:
+        raise SearchValidationError(errors.items)
+
+    return SearchQuery(
+        min_price=min_price,
+        max_price=max_price,
+        min_bedrooms=min_bedrooms,
+        city=city,
+        keyword=keyword,
+        target_budget=target_budget,
+        page=page,
+        page_size=page_size,
+    )

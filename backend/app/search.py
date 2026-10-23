@@ -1,0 +1,24 @@
+"""The search pipeline: filter -> score -> rank -> paginate.
+
+The whole matching set is scored and sorted before slicing, so page N is
+always the N-th slice of one globally ranked list.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from .filtering import apply_filters
+from .models import Listing
+from .pagination import Page, paginate
+from .scoring import ScoredListing, rank, score_listing
+from .validation import SearchQuery
+
+
+def search_listings(listings: list[Listing], query: SearchQuery, reference_date: date) -> Page[ScoredListing]:
+    matched = apply_filters(listings, query)
+    scored = [
+        ScoredListing(listing, score_listing(listing, query.target_budget, reference_date))
+        for listing in matched
+    ]
+    return paginate(rank(scored), query.page, query.page_size)

@@ -1,0 +1,10 @@
+[project]
+name = "listing-search-backend"
+version = "1.0.0"
+description = "Listing Search Service API (FastAPI)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
