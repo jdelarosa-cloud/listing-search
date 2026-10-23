@@ -77,8 +77,9 @@ cd backend
 pytest
 ```
 
-Frontend (18 tests: API client, rendering, filter submission, pagination, validation
-error, network error, no-results, loading, stale-response guard, reset), plus type
+Frontend (21 tests: API client, rendering, filter submission, pagination, validation
+error, network error, results kept through errors, no-results, loading, stale-response
+guard, reset), plus type
 checking and a production build:
 
 ```bash
@@ -275,6 +276,10 @@ first: purely newest-first.
 - **Stale responses:** the UI aborts the previous request when a new one starts and ignores
   any late result from an older request (`useListingSearch`). Search stays enabled while
   loading for the same reason: a new search supersedes a slow one.
+- **A failed search never discards results.** The hook keeps the last successful response
+  (and the request that produced it) through a 400 or a network error, so a typo in one
+  field does not blank the page; the error alert says the table is from the previous search,
+  and Previous/Next page through *that* search, not the rejected one.
 - **No ESLint / formatter configured**, to keep the project small; types are checked with
   `tsc` and tests run under Vitest.
 
@@ -296,8 +301,8 @@ backend/
   requirements.txt / requirements-dev.txt   pinned dependencies
 frontend/
   src/
-    App.tsx                     form state, submitted-search state, page changes
-    hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard
+    App.tsx                     form state, submit / reset / page changes, error alerts
+    hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard, last good result
     api/listingsClient.ts       query-string building, fetch, error mapping
     api/types.ts                request/response types (mirror the API contract)
     components/SearchForm.tsx   labelled inputs, Search / Reset

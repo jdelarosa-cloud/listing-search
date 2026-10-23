@@ -122,6 +122,12 @@ button:disabled {
   padding-left: 1.25rem;
 }
 
+.alert__note {
+  margin-top: 0.5rem;
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
 .status {
   color: #52606d;
   margin: 0.5rem 0;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { SearchFormValues, SearchRequest } from "./api/types";
+import type { SearchFormValues } from "./api/types";
 import { Pagination } from "./components/Pagination";
 import { ResultsTable } from "./components/ResultsTable";
 import { SearchForm } from "./components/SearchForm";
@@ -16,6 +16,10 @@ export const EMPTY_FORM: SearchFormValues = {
   pageSize: "10",
 };
 
+// A failed search leaves the previous results on screen (see useListingSearch);
+// say so, or the user may think the stale table answers their new search.
+const PREVIOUS_RESULTS_NOTE = "The results below are from your previous search.";
+
 function groupFieldErrors(error: SearchError | null): Partial<Record<keyof SearchFormValues, string[]>> {
   if (error?.kind !== "validation") return {};
   const grouped: Partial<Record<keyof SearchFormValues, string[]>> = {};
@@ -27,34 +31,29 @@ function groupFieldErrors(error: SearchError | null): Partial<Record<keyof Searc
 }
 
 export function App() {
-  // `form` is what the user is typing; `submitted` is the last search actually
-  // sent, which pagination re-uses so page 2 keeps page 1's filters.
+  // `form` is what the user is typing. The hook remembers which request
+  // produced the results on screen (`dataRequest`), and pagination re-uses
+  // that, so page 2 keeps page 1's filters even if a later search was rejected.
   const [form, setForm] = useState<SearchFormValues>(EMPTY_FORM);
-  const [submitted, setSubmitted] = useState<SearchRequest | null>(null);
-  const { status, data, error, search } = useListingSearch();
-
-  function runSearch(request: SearchRequest) {
-    setSubmitted(request);
-    search(request);
-  }
+  const { status, data, dataRequest, error, search } = useListingSearch();
 
   // Show everything on first load so the page is never empty for no reason.
   useEffect(() => {
-    runSearch({ ...EMPTY_FORM, page: 1 });
-  }, []);
+    search({ ...EMPTY_FORM, page: 1 });
+  }, [search]);
 
   function handleSubmit() {
     // Any new submission (changed filters or page size) starts from page 1.
-    runSearch({ ...form, page: 1 });
+    search({ ...form, page: 1 });
   }
 
   function handleReset() {
     setForm(EMPTY_FORM);
-    runSearch({ ...EMPTY_FORM, page: 1 });
+    search({ ...EMPTY_FORM, page: 1 });
   }
 
   function handlePageChange(page: number) {
-    if (submitted) runSearch({ ...submitted, page });
+    if (dataRequest) search({ ...dataRequest, page });
   }
 
   const busy = status === "loading";
@@ -78,12 +77,14 @@ export function App() {
                 <li key={`${detail.field}:${detail.message}`}>{detail.message}</li>
               ))}
             </ul>
+            {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
           </div>
         )}
 
         {error?.kind === "request" && (
           <div className="alert alert--error" role="alert">
             <p>{error.message}</p>
+            {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
           </div>
         )}
 

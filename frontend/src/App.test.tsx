@@ -137,7 +137,72 @@ describe("App", () => {
     expect(alert).toHaveTextContent("minPrice (900,000) must not be greater than maxPrice (100,000)");
     expect(screen.getByLabelText("Min price (USD)")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Max price (USD)")).not.toHaveAttribute("aria-invalid");
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("keeps the previous results on screen when a search is rejected, and says so", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page([listing({ address: "123 Main St" })])))
+      .mockResolvedValueOnce(badRequest([{ field: "minPrice", message: "minPrice must be a number" }]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    await screen.findByText("123 Main St");
+
+    await user.type(screen.getByLabelText("Min price (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("minPrice must be a number");
+    expect(alert).toHaveTextContent("The results below are from your previous search.");
+    expect(within(screen.getByRole("table")).getByText("123 Main St")).toBeInTheDocument();
+  });
+
+  it("keeps the previous results on screen when a later request fails", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page([listing({ address: "123 Main St" })])))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    await screen.findByText("123 Main St");
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/backend is running/);
+    expect(alert).toHaveTextContent("The results below are from your previous search.");
+    expect(within(screen.getByRole("table")).getByText("123 Main St")).toBeInTheDocument();
+  });
+
+  it("pages the results on screen, not the rejected search, after a validation error", async () => {
+    const user = userEvent.setup();
+    const twoPages = page([listing({ key: "MLS_A:A1", address: "123 Main St" })], { total: 2, totalPages: 2, pageSize: 1 });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(twoPages))
+      .mockResolvedValueOnce(badRequest([{ field: "minPrice", message: "minPrice must be a number" }]))
+      .mockResolvedValueOnce(ok(page([listing({ key: "MLS_A:A2", address: "456 Oak Ave" })], { total: 2, totalPages: 2, pageSize: 1, page: 2 })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    await screen.findByText("123 Main St");
+
+    await user.type(screen.getByLabelText("Min price (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByRole("alert");
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("456 Oak Ave");
+
+    // Page 2 of the search that produced the table: no minPrice=abc.
+    const url = lastRequestUrl(fetchMock);
+    expect(url).toContain("page=2");
+    expect(url).not.toContain("minPrice");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows an actionable message when the API cannot be reached", async () => {
