@@ -1,7 +1,6 @@
 import type { FormEvent } from "react";
 
 import type { SearchFormValues } from "../api/types";
-import { PAGE_SIZE_OPTIONS } from "../searchState";
 
 interface SearchFormProps {
   values: SearchFormValues;
@@ -66,17 +65,6 @@ export function SearchForm({ values, errors, onChange, onSubmit, onReset }: Sear
             </div>
           );
         })}
-
-        <div className="field">
-          <label htmlFor="pageSize">Results per page</label>
-          <select id="pageSize" name="pageSize" value={values.pageSize} onChange={(event) => update("pageSize", event.target.value)}>
-            {PAGE_SIZE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </div>
 
         {/* Search stays enabled while a request is in flight: a new submission
             supersedes the old one (see useListingSearch), so the user is never

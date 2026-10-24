@@ -10,11 +10,13 @@ const MAX_STAGGER_STEPS = 9;
 interface ResultsGridProps {
   listings: ListingResult[];
   linkSearch: string;
+  /** A newer search is loading: the cards stay, dimmed, until it replaces them. */
+  busy: boolean;
 }
 
-export function ResultsGrid({ listings, linkSearch }: ResultsGridProps) {
+export function ResultsGrid({ listings, linkSearch, busy }: ResultsGridProps) {
   return (
-    <ul className="results-grid" aria-label="Listings">
+    <ul className={busy ? "results-grid results-grid--busy" : "results-grid"} aria-label="Listings">
       {listings.map((listing, index) => (
         <li
           key={listing.key}

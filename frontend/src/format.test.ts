@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressInitials, daysBetween, formatDate, mapUrl, photoAlt, plural } from "./format";
+import { addressInitials, daysBetween, describeMatch, formatDate, formatMoneyText, formatPercent, formatPricePerSqft, mapUrl, photoAlt, plural } from "./format";
 
 describe("format helpers", () => {
   it.each([
@@ -27,6 +27,29 @@ describe("format helpers", () => {
 
   it("puts the coordinates in the map link", () => {
     expect(mapUrl(38.7791, -77.1901)).toBe("https://www.openstreetmap.org/?mlat=38.7791&mlon=-77.1901#map=17/38.7791/-77.1901");
+  });
+
+  it("shows a score as a whole percent", () => {
+    expect([formatPercent(0.845), formatPercent(1), formatPercent(0)]).toEqual(["85%", "100%", "0%"]);
+  });
+
+  it("keeps the exact score and breakdown for the badge tooltip", () => {
+    expect(describeMatch(0.845, { budget: 0.9, recency: 0.7166666666666667 })).toBe("Match 0.845: budget 0.900, recency 0.717");
+    expect(describeMatch(0.7, { budget: null, recency: 0.7 })).toBe("Match 0.700: budget n/a (no target budget), recency 0.700");
+  });
+
+  it("gives the price per square foot in whole dollars, or nothing without a size", () => {
+    expect(formatPricePerSqft(525000, 1450)).toBe("$362/sq ft");
+    expect(formatPricePerSqft(525000, 0)).toBeNull();
+  });
+
+  it("formats typed money as a price only when it is a plain number", () => {
+    expect([formatMoneyText("500000"), formatMoneyText(" 400000 "), formatMoneyText("abc"), formatMoneyText("1e5")]).toEqual([
+      "$500,000",
+      "$400,000",
+      "abc",
+      "1e5",
+    ]);
   });
 
   it("pluralises counts", () => {

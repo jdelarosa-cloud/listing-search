@@ -1,5 +1,5 @@
 import type { ScoreBreakdown } from "../api/types";
-import { describeBreakdown, formatScore } from "../format";
+import { describeMatch, formatPercent } from "../format";
 
 interface MatchBadgeProps {
   score: number;
@@ -8,11 +8,22 @@ interface MatchBadgeProps {
 }
 
 export function MatchBadge({ score, breakdown, size = "small" }: MatchBadgeProps) {
+  const exact = describeMatch(score, breakdown);
   return (
-    <span className={`match-badge match-badge--${size}`} title={describeBreakdown(breakdown)}>
-      <span className="match-badge__label">Match</span> <span className="match-badge__value">{formatScore(score)}</span>
-      {/* The title only shows on hover; this gives keyboard and screen-reader users the same breakdown. */}
-      <span className="visually-hidden">, {describeBreakdown(breakdown)}</span>
+    <span className={`match-badge match-badge--${size}`} title={exact}>
+      <span className="match-badge__value">{formatPercent(score)} match</span>
+      <ScoreBar score={score} className="match-badge__bar" />
+      {/* The title only shows on hover; this gives keyboard and screen-reader users the same exact values. */}
+      <span className="visually-hidden">. {exact}</span>
+    </span>
+  );
+}
+
+/** A 0-1 score drawn as a filled track; decorative, the text beside it carries the value. */
+export function ScoreBar({ score, className }: { score: number; className: string }) {
+  return (
+    <span className={`score-bar ${className}`} role="presentation">
+      <span className="score-bar__fill" style={{ width: formatPercent(score) }} />
     </span>
   );
 }

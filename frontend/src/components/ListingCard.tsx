@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { formatNumber, formatPrice, formatStatus, listingPath, plural } from "../format";
+import { formatNumber, formatPrice, formatPricePerSqft, formatStatus, listingPath, plural } from "../format";
 import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
 import { MatchBadge } from "./MatchBadge";
 
@@ -12,6 +12,7 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ listing, linkSearch }: ListingCardProps) {
+  const perSqft = formatPricePerSqft(listing.price, listing.sqft);
   return (
     <Link className="listing-card" to={{ pathname: listingPath(listing), search: linkSearch }}>
       <div className="listing-card__media">
@@ -27,6 +28,7 @@ export function ListingCard({ listing, linkSearch }: ListingCardProps) {
           <span>{plural(listing.bedrooms, "bed", "beds")}</span>
           <span>{plural(listing.bathrooms, "bath", "baths")}</span>
           <span>{formatNumber(listing.sqft)} sq ft</span>
+          {perSqft && <span>{perSqft}</span>}
         </p>
         <h2 className="listing-card__address">{listing.address}</h2>
         <div className="listing-card__row">

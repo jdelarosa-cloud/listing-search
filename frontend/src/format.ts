@@ -8,6 +8,9 @@ const calendarDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", tim
 
 const DAY_MS = 86_400_000;
 
+// Same plain-decimal rule the API validates numbers with: text it would reject is shown as typed.
+const PLAIN_NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
+
 export function formatPrice(price: number): string {
   return currency.format(price);
 }
@@ -16,14 +19,37 @@ export function formatNumber(value: number): string {
   return decimal.format(value);
 }
 
+/** A money value typed into the search: "$500,000" when it is a plain number, else the text as typed. */
+export function formatMoneyText(text: string): string {
+  const trimmed = text.trim();
+  return PLAIN_NUMBER.test(trimmed) ? formatPrice(Number(trimmed)) : trimmed;
+}
+
+/** Whole dollars per square foot, or null when the size is unknown. */
+export function pricePerSqft(price: number, sqft: number): number | null {
+  return sqft > 0 ? Math.round(price / sqft) : null;
+}
+
+/** "$362/sq ft". */
+export function formatPricePerSqft(price: number, sqft: number): string | null {
+  const perSqft = pricePerSqft(price, sqft);
+  return perSqft === null ? null : `${formatPrice(perSqft)}/sq ft`;
+}
+
 /** Scores are kept unrounded by the API; rounding happens only here, for display. */
 export function formatScore(score: number): string {
   return score.toFixed(3);
 }
 
-export function describeBreakdown(breakdown: ScoreBreakdown): string {
-  const budgetPart = breakdown.budget === null ? "budget: n/a (no target budget)" : `budget: ${formatScore(breakdown.budget)}`;
-  return `${budgetPart}, recency: ${formatScore(breakdown.recency)}`;
+/** "85%": a 0-1 score as a whole percent. */
+export function formatPercent(score: number): string {
+  return `${Math.round(score * 100)}%`;
+}
+
+/** "Match 0.845: budget 0.900, recency 0.717", the exact values behind a percent badge. */
+export function describeMatch(score: number, breakdown: ScoreBreakdown): string {
+  const budgetPart = breakdown.budget === null ? "budget n/a (no target budget)" : `budget ${formatScore(breakdown.budget)}`;
+  return `Match ${formatScore(score)}: ${budgetPart}, recency ${formatScore(breakdown.recency)}`;
 }
 
 export function formatDate(isoDate: string): string {

@@ -131,7 +131,7 @@ describe("App", () => {
     expect(first.getByText("1.5 baths")).toBeInTheDocument();
     expect(first.getByText("980 sq ft")).toBeInTheDocument();
     expect(first.getByText("Active")).toBeInTheDocument();
-    expect(first.getByText("0.768")).toBeInTheDocument();
+    expect(first.getByText("77% match")).toBeInTheDocument();
     expect(first.getByRole("img", { name: "Exterior of 123 Main St, Springfield" })).toHaveAttribute("src", "/api/photos/MLS_A-A1-exterior.jpg");
     expect(first.getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A1");
     expect(screen.getByText(/Showing 1–2 of 2 results/)).toBeInTheDocument();
@@ -150,7 +150,7 @@ describe("App", () => {
       "123 Main Street, Unit 4B",
       "123 Main St, Apt 4B",
     ]);
-    expect(cards().map((card) => card.querySelector(".match-badge__value")?.textContent)).toEqual(["0.845", "0.833", "0.771", "0.768"]);
+    expect(cards().map((card) => card.querySelector(".match-badge__value")?.textContent)).toEqual(["85% match", "83% match", "77% match", "77% match"]);
     expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
   });
 
@@ -168,7 +168,7 @@ describe("App", () => {
     await user.type(screen.getByLabelText("City"), "  Reston ");
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
-    await user.selectOptions(screen.getByLabelText("Results per page"), "25");
+    await user.selectOptions(screen.getByLabelText("Per page"), "25");
     await user.click(screen.getByRole("button", { name: "Search" }));
 
     await waitFor(() =>
@@ -204,7 +204,7 @@ describe("App", () => {
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=5&page=2");
     expect(screen.getByLabelText("City")).toHaveValue("Springfield");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
-    expect(screen.getByLabelText("Results per page")).toHaveValue("5");
+    expect(screen.getByLabelText("Per page")).toHaveValue("5");
     expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
   });
 
@@ -468,7 +468,7 @@ describe("App", () => {
 
     renderApp();
 
-    expect(await screen.findByText(/No listings match these filters/)).toBeInTheDocument();
+    expect(await screen.findByText("No homes match these filters")).toBeInTheDocument();
     expect(screen.getByText(/0 results/)).toBeInTheDocument();
   });
 
@@ -524,5 +524,280 @@ describe("App", () => {
     expect(screen.getByLabelText("City")).toHaveValue("");
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=10&page=1"));
     expect(currentLocation()).toBe("/");
+  });
+});
+
+// Twelve homes, as in the sample data: the four Springfield ones, one in Vienna, seven in Reston.
+const SAMPLE_HOMES: ListingResult[] = [
+  ...SPRINGFIELD_500K.items,
+  listing({ source: "MLS_B", id: "B1", address: "10 Vienna Way", city: "Vienna" }),
+  ...Array.from({ length: 7 }, (_, index) => listing({ source: "MLS_C", id: `C${index + 1}`, address: `${index + 1} Reston Pkwy`, city: "Reston" })),
+];
+
+/** Stands in for the API over SAMPLE_HOMES: filters by city only, and pages like the real one. */
+function sampleApi(url: string): Promise<Response> {
+  const params = new URL(url, "http://localhost").searchParams;
+  const city = params.get("city");
+  const pageSize = Number(params.get("pageSize"));
+  const pageNumber = Number(params.get("page"));
+  const matches = city === null ? SAMPLE_HOMES : SAMPLE_HOMES.filter((home) => home.city === city);
+  const items = matches.slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
+  return Promise.resolve(ok(page(items, { total: matches.length, page: pageNumber, pageSize, totalPages: Math.ceil(matches.length / pageSize) })));
+}
+
+function emptyStateButtons(): string[] {
+  const emptyState = screen.getByRole("heading", { name: "No homes match these filters" }).parentElement!;
+  return within(emptyState)
+    .getAllByRole("button")
+    .map((button) => button.textContent ?? "");
+}
+
+describe("App results header, loading and empty states", () => {
+  it("shows each match as a whole percent with a bar, keeping the exact score for hover and screen readers", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByText("456 Oak Ave");
+
+    const first = within(cards()[0]);
+    expect(first.getByText("85% match")).toBeInTheDocument();
+    expect(first.queryByText("0.845")).not.toBeInTheDocument();
+    const badge = first.getByTitle("Match 0.845: budget 0.900, recency 0.717");
+    expect(badge).toHaveTextContent("85% match. Match 0.845: budget 0.900, recency 0.717");
+    expect(cards()[0].querySelector(".match-badge__bar")).toHaveAttribute("role", "presentation");
+    expect(cards().map((card) => card.querySelector<HTMLElement>(".match-badge__bar > span")?.style.width)).toEqual(["85%", "83%", "77%", "77%"]);
+  });
+
+  it("adds the price per square foot to the card facts when the size is known", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([SPRINGFIELD_500K.items[0], listing({ id: "A9", address: "22 Birch Ln", sqft: 0 })]))));
+
+    renderApp();
+    await screen.findByText("456 Oak Ave");
+
+    expect(within(cards()[0]).getByText("$362/sq ft")).toBeInTheDocument();
+    expect(within(cards()[1]).queryByText(/\/sq ft/)).not.toBeInTheDocument();
+  });
+
+  it("sums up the results on screen in the header: how many homes, where and near what budget", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "4 homes in Springfield near $500,000" })).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–4 of 4 results · Page 1 of 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "12 homes" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Active filters" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("City"), "Vienna");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "1 home in Vienna" })).toBeInTheDocument();
+  });
+
+  it("shows one removable chip per filter of the search on screen, in a fixed order and wording", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([listing({})]))));
+
+    renderApp("/?minPrice=400000&maxPrice=600000&minBedrooms=3&city=Springfield&keyword=pets&targetBudget=500000");
+
+    const chips = within(await screen.findByRole("list", { name: "Active filters" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual([
+      "Remove filter: Springfield",
+      "Remove filter: Near $500,000",
+      "Remove filter: From $400,000",
+      "Remove filter: Up to $600,000",
+      "Remove filter: 3+ beds",
+      "Remove filter: “pets”",
+    ]);
+    expect(chips[0]).toHaveTextContent("Springfield×");
+    expect(chips.every((chip) => chip.getAttribute("type") === "button")).toBe(true);
+  });
+
+  it("removing the city chip searches again without the city, from page 1, and clears the City input", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByRole("heading", { level: 2, name: "4 homes in Springfield near $500,000" });
+
+    await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "12 homes near $500,000" })).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=10&page=1");
+    expect(currentLocation()).toBe("/?targetBudget=500000");
+    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
+  });
+
+  it("removing a chip from a later page starts again from page 1 with the other filters", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Reston&targetBudget=500000&pageSize=5&page=2");
+    await screen.findByText("6 Reston Pkwy");
+
+    await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
+
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=5&page=1"));
+    expect(await screen.findByRole("heading", { level: 2, name: "7 homes in Reston" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/?city=Reston&pageSize=5");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+    expect(screen.getByLabelText("City")).toHaveValue("Reston");
+  });
+
+  it("changing Per page re-runs the search on screen from page 1 and leaves a rejected typed value in the form", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      new URL(url, "http://localhost").searchParams.get("minPrice") === "abc"
+        ? Promise.resolve(badRequest([{ field: "minPrice", message: "minPrice must be a number" }]))
+        : sampleApi(url),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Reston&targetBudget=500000&pageSize=5&page=2");
+    await screen.findByText("6 Reston Pkwy");
+    await user.type(screen.getByLabelText("Min price (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByRole("alert");
+
+    await user.selectOptions(screen.getByLabelText("Per page"), "25");
+
+    expect(await screen.findByText("Showing 1–7 of 7 results · Page 1 of 1")).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&targetBudget=500000&pageSize=25&page=1");
+    expect(currentLocation()).toBe("/?city=Reston&targetBudget=500000&pageSize=25");
+    expect(screen.getByLabelText("Per page")).toHaveValue("25");
+    expect(screen.getByLabelText("Min price (USD)")).toHaveValue("abc");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("changing Per page on the unfiltered search pages the results on screen, not the typed form, and Search keeps it", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    await screen.findByRole("heading", { level: 2, name: "12 homes" });
+    await user.type(screen.getByLabelText("City"), "Vienna");
+
+    await user.selectOptions(screen.getByLabelText("Per page"), "5");
+
+    expect(await screen.findByText("Showing 1–5 of 12 results · Page 1 of 3")).toBeInTheDocument();
+    expect(cards()).toHaveLength(5);
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=5&page=1");
+    expect(currentLocation()).toBe("/?pageSize=5");
+    expect(screen.getByLabelText("City")).toHaveValue("Vienna");
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Vienna&pageSize=5&page=1"));
+  });
+
+  it("shows six placeholder cards until the first results arrive, then dims the cards while a newer search loads", async () => {
+    const user = userEvent.setup();
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise));
+
+    const { container } = renderApp();
+
+    const skeleton = container.querySelector(".results-grid--skeleton");
+    expect(skeleton).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelectorAll(".results-grid--skeleton > li")).toHaveLength(6);
+    expect(screen.getByText("Loading listings…")).toBeInTheDocument();
+
+    first.resolve(ok(page([listing({})])));
+    await screen.findByText("123 Main St");
+    expect(container.querySelector(".results-grid--skeleton")).toBeNull();
+    expect(screen.getByRole("list", { name: "Listings" })).not.toHaveClass("results-grid--busy");
+
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("list", { name: "Listings" })).toHaveClass("results-grid--busy");
+    expect(container.querySelector(".results-grid--skeleton")).toBeNull();
+
+    second.resolve(ok(page([listing({ address: "Newer result" })])));
+    await screen.findByText("Newer result");
+    expect(screen.getByRole("list", { name: "Listings" })).not.toHaveClass("results-grid--busy");
+  });
+
+  it("shimmers behind a card photo until it has loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([listing({})]))));
+
+    renderApp();
+    await screen.findByText("123 Main St");
+
+    const photo = within(cards()[0]).getByRole("img", { name: "Exterior of 123 Main St, Springfield" });
+    const frame = photo.parentElement!;
+    expect(frame).toHaveClass("photo-frame", "shimmer");
+    expect(frame).not.toHaveClass("photo-frame--loaded");
+
+    fireEvent.load(photo);
+
+    expect(frame).toHaveClass("photo-frame", "photo-frame--loaded");
+    expect(frame).not.toHaveClass("shimmer");
+  });
+
+  it("offers only the applicable ways out of an empty result, and Clear city searches again without the city", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Nowhere");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere" })).toBeInTheDocument();
+    expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]);
+
+    await user.click(screen.getByRole("button", { name: "Clear city" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "12 homes" })).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=10&page=1");
+    expect(currentLocation()).toBe("/");
+    expect(screen.getByLabelText("City")).toHaveValue("");
+  });
+
+  it("each empty-state action clears just its own filters and keeps the page size", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?minPrice=1&maxPrice=2&minBedrooms=4&city=Nowhere&keyword=pool&targetBudget=500000&pageSize=25");
+    await screen.findByText("No homes match these filters");
+    expect(emptyStateButtons()).toEqual(["Clear city", "Widen price range", "Clear keyword", "Reset all filters"]);
+
+    await user.click(screen.getByRole("button", { name: "Widen price range" }));
+    await waitFor(() =>
+      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=4&city=Nowhere&keyword=pool&targetBudget=500000&pageSize=25&page=1"),
+    );
+    expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
+    expect(screen.getByLabelText("Max price (USD)")).toHaveValue("");
+    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Clear keyword", "Reset all filters"]));
+
+    await user.click(screen.getByRole("button", { name: "Clear keyword" }));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=4&city=Nowhere&targetBudget=500000&pageSize=25&page=1"));
+    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]));
+
+    await user.click(screen.getByRole("button", { name: "Reset all filters" }));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1"));
+    expect(await screen.findByRole("heading", { level: 2, name: "12 homes" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+  });
+
+  it("offers Go to page 1 on a page past the last one, with the same filters", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Springfield&page=9");
+    expect(await screen.findByText("This page is past the last page of results.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Go to page 1" }));
+
+    await screen.findByText("456 Oak Ave");
+    expect(cards()).toHaveLength(4);
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=10&page=1");
+    expect(currentLocation()).toBe("/?city=Springfield");
   });
 });

@@ -20,27 +20,22 @@ export function Pagination({ result, busy, onPageChange }: PaginationProps) {
 
   return (
     <nav className="pagination" aria-label="Pagination">
-      <p className="pagination__summary">
-        {describeRange(result)} · Page {result.page} of {Math.max(result.totalPages, 1)}
-      </p>
-      <div className="pagination__controls">
-        <button
-          type="button"
-          className="button button--secondary button--compact"
-          onClick={() => onPageChange(result.page - 1)}
-          disabled={busy || !hasPrevious}
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          className="button button--secondary button--compact"
-          onClick={() => onPageChange(result.page + 1)}
-          disabled={busy || !hasNext}
-        >
-          Next
-        </button>
-      </div>
+      <button
+        type="button"
+        className="button button--secondary button--compact"
+        onClick={() => onPageChange(result.page - 1)}
+        disabled={busy || !hasPrevious}
+      >
+        Previous
+      </button>
+      <button
+        type="button"
+        className="button button--secondary button--compact"
+        onClick={() => onPageChange(result.page + 1)}
+        disabled={busy || !hasNext}
+      >
+        Next
+      </button>
     </nav>
   );
 }

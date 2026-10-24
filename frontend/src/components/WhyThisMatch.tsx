@@ -1,6 +1,6 @@
 import type { ListingDetailResponse } from "../api/types";
-import { daysBetween, formatDate, formatNumber, formatPrice, formatScore, plural } from "../format";
-import { MatchBadge } from "./MatchBadge";
+import { daysBetween, formatDate, formatNumber, formatPercent, formatPrice, plural } from "../format";
+import { MatchBadge, ScoreBar } from "./MatchBadge";
 
 interface WhyThisMatchProps {
   listing: ListingDetailResponse;
@@ -43,14 +43,16 @@ export function WhyThisMatch({ listing }: WhyThisMatchProps) {
       </div>
       <div className="why__component">
         <h3>
-          <span>Budget</span> <span className="why__score">{budget === null ? "Not scored" : formatScore(budget)}</span>
+          <span>Budget</span> <span className="why__score">{budget === null ? "Not scored" : formatPercent(budget)}</span>
         </h3>
+        {budget !== null && <ScoreBar score={budget} className="why__bar" />}
         <p>{budgetSentence(listing.price, listing.targetBudget, budget)}</p>
       </div>
       <div className="why__component">
         <h3>
-          <span>Recency</span> <span className="why__score">{formatScore(recency)}</span>
+          <span>Recency</span> <span className="why__score">{formatPercent(recency)}</span>
         </h3>
+        <ScoreBar score={recency} className="why__bar" />
         <p>{recencySentence(listing.listedDate, listing.referenceDate, recency)}</p>
       </div>
       <p className="why__note">

@@ -14,6 +14,7 @@ export function ListingPhoto({ photo, listing, loading = "lazy" }: ListingPhotoP
   // Remember which URL failed rather than a boolean, so a reused component
   // that is handed a different photo tries to load it again.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
   if (!photo || failedUrl === photo.url) {
     const label = photo
@@ -26,15 +27,19 @@ export function ListingPhoto({ photo, listing, loading = "lazy" }: ListingPhotoP
     );
   }
 
+  const loaded = loadedUrl === photo.url;
   return (
-    <img
-      className="photo"
-      src={photo.url}
-      alt={photoAlt(photo.caption, listing)}
-      loading={loading}
-      decoding="async"
-      onError={() => setFailedUrl(photo.url)}
-    />
+    <div className={loaded ? "photo-frame photo-frame--loaded" : "photo-frame shimmer"}>
+      <img
+        className="photo"
+        src={photo.url}
+        alt={photoAlt(photo.caption, listing)}
+        loading={loading}
+        decoding="async"
+        onLoad={() => setLoadedUrl(photo.url)}
+        onError={() => setFailedUrl(photo.url)}
+      />
+    </div>
   );
 }
 

@@ -104,6 +104,7 @@ describe("ListingDetail", () => {
       Beds: "3",
       Baths: "2",
       "Sq ft": "1,450",
+      "Price / sq ft": "$362",
       Status: "Active",
       Listed: "Sep 2, 2026",
       Listing: "MLS_A · A2",
@@ -112,10 +113,10 @@ describe("ListingDetail", () => {
     expect(screen.getByText("Coordinates 38.7791, -77.1901")).toBeInTheDocument();
 
     const why = within(screen.getByRole("region", { name: "Why this match" }));
-    expect(why.getByText("0.845")).toBeInTheDocument();
-    expect(why.getByRole("heading", { name: "Budget 0.900" })).toBeInTheDocument();
+    expect(why.getByText("85% match")).toBeInTheDocument();
+    expect(why.getByRole("heading", { name: "Budget 90%" })).toBeInTheDocument();
     expect(why.getByText(/Priced \$25,000 \(5%\) above your \$500,000 target\./)).toBeInTheDocument();
-    expect(why.getByRole("heading", { name: "Recency 0.717" })).toBeInTheDocument();
+    expect(why.getByRole("heading", { name: "Recency 72%" })).toBeInTheDocument();
     expect(why.getByText(/Listed 51 days ago, on Sep 2, 2026\./)).toBeInTheDocument();
     expect(why.getByText(/Recency is measured from Oct 23, 2026/)).toBeInTheDocument();
 
@@ -165,8 +166,8 @@ describe("ListingDetail", () => {
     renderDetail("/listing/MLS_A/A2?targetBudget=500000");
 
     const why = within(await screen.findByRole("region", { name: "Why this match" }));
-    const badge = why.getByTitle("budget: 0.900, recency: 0.717");
-    expect(badge).toHaveTextContent("Match 0.845, budget: 0.900, recency: 0.717");
+    const badge = why.getByTitle("Match 0.845: budget 0.900, recency 0.717");
+    expect(badge).toHaveTextContent("85% match. Match 0.845: budget 0.900, recency 0.717");
   });
 
   it("renders two side tiles, without a duplicate-key warning, when the manifest repeats a photo", async () => {
@@ -270,7 +271,7 @@ describe("ListingDetail", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     second.resolve(respond(200, { ...A2, scoreBreakdown: { budget: 0.7, recency: 0.7166666666666667 } }));
-    expect(await screen.findByRole("heading", { name: "Budget 0.700" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Budget 70%" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -289,5 +290,79 @@ describe("ListingDetail", () => {
     await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
 
     expect(container.querySelector(".gallery .status-ribbon")).toHaveTextContent("Pending");
+  });
+});
+
+describe("ListingDetail gallery, facts and score display", () => {
+  it("captions each photo and counts it against the total", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+
+    const { container } = renderDetail("/listing/MLS_A/A2?targetBudget=500000");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+
+    const [exterior, interior] = Array.from(container.querySelectorAll("figure.gallery__tile"), (figure) => within(figure as HTMLElement));
+    expect(exterior.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
+    expect(exterior.getByText("Exterior").tagName).toBe("FIGCAPTION");
+    expect(exterior.getByText("1 of 2")).toHaveClass("gallery__counter");
+    expect(interior.getByRole("img", { name: "Interior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
+    expect(interior.getByText("Interior").tagName).toBe("FIGCAPTION");
+    expect(interior.getByText("2 of 2")).toHaveClass("gallery__counter");
+  });
+
+  it("leaves out the captions and counter when the listing has no photos", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, { ...A2, photos: [] })));
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("img", { name: "No photo available for 456 Oak Ave, Springfield" });
+
+    expect(container.querySelector("figcaption")).toBeNull();
+    expect(container.querySelector(".gallery__counter")).toBeNull();
+  });
+
+  it("puts the price per square foot right after the size, and leaves it out when the size is unknown", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(respond(200, A2)).mockResolvedValueOnce(respond(200, { ...B8, sqft: 0 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+
+    const { container } = renderDetail("/listing/MLS_A/A2", "/listing/MLS_B/B8");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    const terms = () => Array.from(container.querySelectorAll("dl dt")).map((term) => term.textContent);
+    expect(terms()).toEqual(["Beds", "Baths", "Sq ft", "Price / sq ft", "Status", "Listed", "Listing"]);
+
+    await user.click(screen.getByRole("button", { name: "Open another listing" }));
+    await screen.findByRole("heading", { level: 1, name: "789 Elm Court" });
+    expect(terms()).toEqual(["Beds", "Baths", "Sq ft", "Status", "Listed", "Listing"]);
+  });
+
+  it("shows the overall match and each component as a percent with its own bar", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=500000");
+
+    const region = await screen.findByRole("region", { name: "Why this match" });
+    const why = within(region);
+    expect(region.querySelector(".match-badge--large")).toHaveTextContent(/^85% match/);
+    expect(why.getByRole("heading", { name: "Budget 90%" })).toBeInTheDocument();
+    expect(why.getByRole("heading", { name: "Recency 72%" })).toBeInTheDocument();
+    const bars = Array.from(region.querySelectorAll<HTMLElement>(".score-bar"));
+    expect(bars.every((bar) => bar.getAttribute("role") === "presentation")).toBe(true);
+    expect(bars.map((bar) => bar.querySelector<HTMLElement>("span")?.style.width)).toEqual(["85%", "90%", "72%"]);
+    expect(why.getByTitle("Match 0.845: budget 0.900, recency 0.717")).toBeInTheDocument();
+  });
+
+  it("draws no budget bar when the budget was not scored", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(respond(200, { ...A2, relevanceScore: 0.7166666666666667, scoreBreakdown: { budget: null, recency: 0.7166666666666667 }, targetBudget: null })),
+    );
+
+    renderDetail("/listing/MLS_A/A2");
+
+    const region = await screen.findByRole("region", { name: "Why this match" });
+    expect(within(region).getByRole("heading", { name: "Budget Not scored" })).toBeInTheDocument();
+    expect(region.querySelectorAll(".why__bar")).toHaveLength(1);
+    expect(within(region).getByTitle("Match 0.717: budget n/a (no target budget), recency 0.717")).toHaveTextContent(
+      "72% match. Match 0.717: budget n/a (no target budget), recency 0.717",
+    );
   });
 });

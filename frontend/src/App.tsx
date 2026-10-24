@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
 import type { SearchFormValues, SearchRequest } from "./api/types";
+import { EmptyResults } from "./components/EmptyResults";
 import { Hero } from "./components/Hero";
 import { Pagination } from "./components/Pagination";
 import { ResultsGrid } from "./components/ResultsGrid";
+import { ResultsHeader } from "./components/ResultsHeader";
+import { ResultsSkeleton } from "./components/ResultsSkeleton";
 import { SearchForm } from "./components/SearchForm";
 import { formatDate } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
@@ -83,8 +86,16 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   }
 
   function handleSubmit() {
-    // Any new submission (changed filters or page size) starts from page 1.
+    // Any new submission starts from page 1.
     go({ ...form, page: 1 });
+  }
+
+  // Chips and the empty-state buttons edit the search on screen, so the form
+  // follows them, and like Search they start again from page 1.
+  function searchWith(changes: Partial<SearchFormValues>) {
+    const merged: SearchRequest = { ...(dataRequest ?? { ...form, page: 1 }), ...changes, page: 1 };
+    setForm(formFromRequest(merged));
+    go(merged);
   }
 
   function handleReset() {
@@ -94,6 +105,13 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
 
   function handlePageChange(page: number) {
     if (dataRequest) go({ ...dataRequest, page }, { keepForm: true });
+  }
+
+  // Like paging, this re-pages the results on screen and leaves the typed form
+  // alone, except for its page size, which the next Search must keep.
+  function handlePageSizeChange(pageSize: string) {
+    setForm({ ...form, pageSize });
+    if (dataRequest) go({ ...dataRequest, pageSize, page: 1 }, { keepForm: true });
   }
 
   const busy = status === "loading";
@@ -130,16 +148,27 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
 
         {busy && <p className="status">Loading listings…</p>}
 
-        {data && (
+        {busy && !data && <ResultsSkeleton />}
+
+        {data && dataRequest && (
           <>
-            <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
+            <ResultsHeader result={data} request={dataRequest} onSearch={searchWith} onPageSizeChange={handlePageSizeChange}>
+              <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
+            </ResultsHeader>
             {data.total === 0 ? (
-              <p className="status">No listings match these filters. Try widening the price range or clearing the city.</p>
+              <EmptyResults request={dataRequest} onSearch={searchWith} />
             ) : data.items.length === 0 ? (
-              <p className="status">This page is past the last page of results. Go back to see listings.</p>
+              <div className="empty-state">
+                <p>This page is past the last page of results.</p>
+                <div className="empty-state__actions">
+                  <button type="button" className="button button--primary button--compact" onClick={() => handlePageChange(1)}>
+                    Go to page 1
+                  </button>
+                </div>
+              </div>
             ) : (
               // Keyed by the search so each new set of results plays the fade-up once.
-              <ResultsGrid key={linkSearch} listings={data.items} linkSearch={linkSearch} />
+              <ResultsGrid key={linkSearch} listings={data.items} linkSearch={linkSearch} busy={busy} />
             )}
             <p className="results__footnote">Recency is measured from {formatDate(data.referenceDate)} (today, UTC).</p>
           </>

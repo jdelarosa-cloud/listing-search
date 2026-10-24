@@ -194,6 +194,11 @@ select:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1.125rem 1.25rem;
   }
+
+  /* Six inputs leave two cells free on the last row (a whole row at two columns). */
+  .search-form__actions {
+    grid-column: span 2;
+  }
 }
 
 @media (min-width: 1024px) {
@@ -213,7 +218,8 @@ select:focus-visible {
   min-width: 0;
 }
 
-.field label {
+.field label,
+.page-size label {
   font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -221,7 +227,7 @@ select:focus-visible {
 }
 
 .field input,
-.field select {
+.page-size select {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.625rem 0.75rem;
@@ -306,22 +312,106 @@ select:focus-visible {
   padding-block: 2rem 4rem;
 }
 
-.pagination {
+.results-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1rem;
+  flex-direction: column;
+  gap: 1rem;
   margin-bottom: 1.5rem;
 }
 
-.pagination__summary {
+.results-header__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.results-header__title {
+  min-width: 0;
+  font-size: clamp(1.5rem, 4.5vw, 2rem);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.results-header__range {
   margin: 0;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink-muted);
 }
 
-.pagination__controls {
+.results-header__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.results-header__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin-left: auto;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.625rem 0.25rem 0.875rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--sage);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* Ink stays on terracotta, as on the badge: white would be about 3.2:1. */
+.filter-chip:hover,
+.filter-chip:focus-visible {
+  background: var(--terracotta);
+}
+
+.filter-chip__remove {
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.page-size {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.page-size label {
+  white-space: nowrap;
+}
+
+.page-size select {
+  width: auto;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.5rem;
+}
+
+.pagination {
   display: flex;
   gap: 0.5rem;
 }
@@ -348,6 +438,11 @@ select:focus-visible {
   }
 }
 
+/* A newer search is loading; the cards on screen stay until it replaces them. */
+.results-grid--busy {
+  opacity: 0.6;
+}
+
 .results-grid__item {
   animation: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
   animation-delay: calc(var(--stagger, 0) * 70ms);
@@ -367,6 +462,76 @@ select:focus-visible {
 .status {
   margin: 0 0 1rem;
   color: var(--ink-muted);
+}
+
+/* --- Loading placeholders ------------------------------------------------- */
+
+/* Sage with a soft light band sweeping left to right. The band is a blurred
+   flat colour rather than a gradient, to stay inside the palette. */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+  background: var(--sage);
+}
+
+.shimmer::before {
+  content: "";
+  position: absolute;
+  /* Taller than the block so the blur does not fade it on thin bars. */
+  top: -1.5rem;
+  bottom: -1.5rem;
+  left: 0;
+  width: 35%;
+  background: var(--surface);
+  opacity: 0.55;
+  filter: blur(14px);
+  transform: translateX(-150%);
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(400%);
+  }
+}
+
+.skeleton-card {
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+
+.skeleton-card__photo {
+  aspect-ratio: 4 / 3;
+}
+
+/* Sized so the real card that replaces it is about the same height. */
+.skeleton-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1.125rem 1.125rem 2.75rem;
+}
+
+.skeleton-card__bar {
+  display: block;
+  border-radius: 999px;
+}
+
+.skeleton-card__bar--price {
+  width: 45%;
+  height: 1.75rem;
+}
+
+.skeleton-card__bar--facts {
+  width: 70%;
+  height: 0.9375rem;
+}
+
+.skeleton-card__bar--address {
+  width: 55%;
+  height: 1rem;
 }
 
 .results__footnote {
@@ -399,10 +564,6 @@ select:focus-visible {
   aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--sage);
-}
-
-.listing-card__media .photo {
-  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
 .listing-card:hover .listing-card__media .photo {
@@ -470,6 +631,24 @@ select:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition:
+    opacity 0.2s ease,
+    transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.photo-frame {
+  width: 100%;
+  height: 100%;
+}
+
+/* Positioned so it paints above the frame's shimmer band until it has loaded. */
+.photo-frame .photo {
+  position: relative;
+  opacity: 0;
+}
+
+.photo-frame--loaded .photo {
+  opacity: 1;
 }
 
 .photo--fallback {
@@ -507,34 +686,47 @@ select:focus-visible {
   border-radius: 999px;
 }
 
-/* Ink on terracotta is 4.6:1; white would fail. */
 .match-badge {
   display: inline-flex;
-  align-items: baseline;
-  gap: 0.3rem;
+  flex-direction: column;
+  gap: 0.25rem;
   flex-shrink: 0;
+}
+
+/* Ink on terracotta is 4.6:1; white would fail. */
+.match-badge__value {
   padding: 0.1875rem 0.625rem;
   font-size: 0.8125rem;
   font-weight: 700;
+  text-align: center;
   white-space: nowrap;
   color: var(--ink);
   background: var(--terracotta);
   border-radius: 999px;
 }
 
-.match-badge__label {
-  font-weight: 600;
-}
-
-.match-badge--large {
-  padding: 0.375rem 0.875rem;
-  font-size: 1rem;
-}
-
 .match-badge--large .match-badge__value {
+  padding: 0.375rem 0.875rem;
   font-family: var(--font-display);
-  font-size: 1.375rem;
-  line-height: 1;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variation-settings: "SOFT" 50;
+}
+
+.score-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  background: var(--sage);
+  border-radius: 999px;
+}
+
+.score-bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--terracotta);
+  border-radius: inherit;
 }
 
 /* --- Alerts and empty states ---------------------------------------------- */
@@ -580,9 +772,25 @@ select:focus-visible {
   font-size: 1.75rem;
 }
 
+.empty-state h2 {
+  font-size: 1.5rem;
+}
+
 .empty-state p {
   margin: 0.75rem 0 0;
   color: var(--ink-muted);
+}
+
+.empty-state > p:first-child {
+  margin-top: 0;
+}
+
+.empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
 }
 
 /* --- Detail page ---------------------------------------------------------- */
@@ -617,10 +825,32 @@ select:focus-visible {
 
 .gallery__tile {
   position: relative;
+  margin: 0;
   aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--sage);
   border-radius: var(--radius);
+}
+
+.gallery__caption,
+.gallery__counter {
+  position: absolute;
+  bottom: 0.75rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--sage);
+  border-radius: 999px;
+}
+
+.gallery__caption {
+  left: 0.75rem;
+}
+
+.gallery__counter {
+  right: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (min-width: 768px) {
@@ -691,9 +921,23 @@ select:focus-visible {
   border-radius: var(--radius);
 }
 
+/* With seven tiles the last one is alone on its row: let it fill the row
+   instead of leaving empty sage cells beside it. */
+.facts__item:last-child:nth-child(2n + 1) {
+  grid-column: 1 / -1;
+}
+
 @media (min-width: 640px) {
   .facts {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .facts__item:last-child:nth-child(2n + 1) {
+    grid-column: auto;
+  }
+
+  .facts__item:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -788,6 +1032,10 @@ select:focus-visible {
   color: var(--forest);
 }
 
+.why__bar {
+  margin-top: 0.5rem;
+}
+
 .why__component p {
   margin: 0.375rem 0 0;
 }
@@ -807,7 +1055,11 @@ select:focus-visible {
     animation: none;
   }
 
-  .listing-card__media .photo {
+  .shimmer::before {
+    animation: none;
+  }
+
+  .photo {
     transition: none;
   }
 

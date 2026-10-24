@@ -84,13 +84,15 @@ cd backend
 pytest
 ```
 
-Frontend (78 tests: API client for search and single listing, search state in the URL,
+Frontend (100 tests: API client for search and single listing, search state in the URL,
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
 ids, the not-found page, detail page fields / photos / score explanation from the server's
-budget / screen-reader score breakdown / 404 / errors), plus type checking and a
-production build:
+budget / screen-reader score breakdown / 404 / errors, the percent match badge and its bars,
+the results header sentence and filter chips, the Per page select, skeleton loading and the
+photo shimmer, price per square foot, the actionable empty states, gallery captions and
+counters), plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -171,7 +173,7 @@ ranked list.
 - `photos` lists the listing's photos in manifest order (exterior first, then interior), each
   with a `url` the API serves (see `GET /api/photos/{file}` below) and a `caption`. A listing
   with no photos has `"photos": []`.
-- `relevanceScore` is **unrounded**; the UI rounds to 3 decimals for display.
+- `relevanceScore` is **unrounded**; the UI shows it as a whole percent (see Scoring).
 - `totalPages = ceil(total / pageSize)`, so it is `0` when nothing matches.
 - A valid filter that matches nothing is a **200 with `items: []`, `total: 0`**, not an error.
 - A `page` past the last page is also a 200 with `items: []` but the real `total` and
@@ -289,7 +291,8 @@ score = 0.7 * budget_score + 0.3 * recency_score        (all three values in [0,
   when ranking. Two listings whose scores are mathematically equal can still differ by one
   bit of float noise (`0.7 * b1 + 0.3 * r1` vs `0.7 * b2 + 0.3 * r2`), and without this the
   noise, not the newer-first rule, would decide their order. Only the sort key is rounded;
-  the returned `relevanceScore` is the raw value and the UI rounds to 3 decimals for display.
+  the returned `relevanceScore` is the raw value. The UI shows a whole percent; the exact
+  value, to 3 decimals, is in the badge tooltip and the accessible text.
 
 **Worked examples** (sample data, `referenceDate` 2026-10-23, `targetBudget=500000`)
 
@@ -397,8 +400,9 @@ frontend/
     App.test.tsx                the search page and routing, driven through the real App
     searchState.ts              search <-> page-URL query string, form defaults
     searchState.test.ts
-    format.ts                   price / score (rounded here only) / date formatting, alt text,
-                                initials, detail and map URLs
+    format.ts                   price, price per sq ft, score as a percent or to 3 decimals
+                                (rounded here only), typed money, dates, alt text, initials,
+                                detail and map URLs
     format.test.ts
     setupTests.ts               jest-dom matchers, cleanup, window.scrollTo stub
     hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard, last good result
@@ -412,14 +416,20 @@ frontend/
     pages/ListingDetail.test.tsx
     components/Hero.tsx         headline band above the search card
     components/SearchForm.tsx   labelled inputs, Search / Reset
-    components/ResultsGrid.tsx  the card grid and its staggered fade-up
-    components/ListingCard.tsx  one result: photo, price, beds / baths / sqft, address, status
-    components/MatchBadge.tsx   the relevance score badge
-    components/ListingPhoto.tsx photo with initials fallback; pending / sold ribbon
-    components/PhotoGallery.tsx exterior large, interior beside it
-    components/FactsStrip.tsx   beds, baths, sqft, status, listed date, source + id
-    components/WhyThisMatch.tsx budget and recency components in plain English
-    components/Pagination.tsx   count, "Page x of y", Previous / Next
+    components/ResultsHeader.tsx  results sentence, range and page, filter chips, Per page
+    components/ResultsSkeleton.tsx  six shimmering placeholder cards before the first results
+    components/ResultsGrid.tsx  the card grid, its staggered fade-up, dimmed while a search loads
+    components/EmptyResults.tsx no-match state with Clear city / Widen price range /
+                                Clear keyword / Reset all filters
+    components/ListingCard.tsx  one result: photo, price, beds / baths / sqft / price per sq ft,
+                                address, status
+    components/MatchBadge.tsx   the match percent badge and the score bar (ScoreBar)
+    components/ListingPhoto.tsx photo that shimmers until loaded, initials fallback; pending /
+                                sold ribbon
+    components/PhotoGallery.tsx exterior large, interior beside it; caption and "1 of 2" pills
+    components/FactsStrip.tsx   beds, baths, sqft, price / sq ft, status, listed date, source + id
+    components/WhyThisMatch.tsx budget and recency as percents with bars, in plain English
+    components/Pagination.tsx   Previous / Next
     styles.css                  palette variables, layout, motion
   package.json / package-lock.json
 data/sample_listings.json       the supplied dataset (unchanged)
@@ -448,3 +458,14 @@ effects.
   this match" panel.
 - **Motion**: one staggered fade-up of the cards per result load and a gentle photo zoom on
   card hover, both CSS only and both switched off under `prefers-reduced-motion`.
+- **Match score**: the badge reads "85% match", a whole percent, over a 4 px sage track with
+  a terracotta fill; its tooltip and screen-reader text keep the score to 3 decimals and the
+  budget / recency breakdown. "Why this match" shows budget and recency the same way.
+- **Results header**: a Fraunces sentence about the results on screen ("4 homes in
+  Springfield near $500,000") with the range and page in small muted type, one sage chip per
+  active filter (ink text, terracotta on hover and focus; × removes the filter and searches
+  again from page 1), and the Per page select beside Previous / Next.
+- **Skeleton loading**: until the first results arrive, six placeholder cards in the shape of
+  a listing card, sage with a slow left-to-right shimmer; a later search dims the cards on
+  screen to 60 % instead. Photos shimmer the same way until loaded, then fade in over
+  200 ms. The shimmer and the fade are off under `prefers-reduced-motion`.
