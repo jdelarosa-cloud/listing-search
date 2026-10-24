@@ -10,8 +10,9 @@ export function PhotoGallery({ listing }: { listing: ListingResult }) {
         <ListingPhoto photo={main} listing={listing} loading="eager" />
         <StatusRibbon status={listing.status} />
       </div>
-      {rest.map((photo) => (
-        <div className="gallery__tile gallery__tile--side" key={photo.url}>
+      {/* A manifest may list the same file twice, so the URL alone is not a unique key. */}
+      {rest.map((photo, index) => (
+        <div className="gallery__tile gallery__tile--side" key={`${photo.url}#${index}`}>
           <ListingPhoto photo={photo} listing={listing} loading="eager" />
         </div>
       ))}

@@ -1,4 +1,5 @@
-import type { FieldError, ListingDetailResponse, SearchFormValues, SearchRequest, SearchResponse } from "./types";
+import { FILTER_FIELDS } from "../searchState";
+import type { FieldError, ListingDetailResponse, SearchRequest, SearchResponse } from "./types";
 
 /** The API rejected the parameters (HTTP 400) and said which ones. */
 export class ApiValidationError extends Error {
@@ -35,20 +36,10 @@ export class ApiNotFoundError extends Error {
   }
 }
 
-const TEXT_FIELDS: Array<keyof SearchFormValues> = [
-  "minPrice",
-  "maxPrice",
-  "minBedrooms",
-  "city",
-  "keyword",
-  "targetBudget",
-  "pageSize",
-];
-
 /** Blank inputs are left out entirely so the API treats them as "no filter". */
 export function buildQueryString(request: SearchRequest): string {
   const params = new URLSearchParams();
-  for (const field of TEXT_FIELDS) {
+  for (const field of [...FILTER_FIELDS, "pageSize"] as const) {
     const value = request[field].trim();
     if (value !== "") params.set(field, value);
   }

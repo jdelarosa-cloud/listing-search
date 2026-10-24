@@ -15,6 +15,7 @@ does not exist fails at startup.
 
 from __future__ import annotations
 
+import errno
 import os
 from collections.abc import Callable
 from datetime import date, datetime, timezone
@@ -30,7 +31,7 @@ from starlette.responses import Response
 from starlette.types import Scope
 
 from .models import Listing
-from .repository import DEFAULT_DATA_PATH, PHOTOS_DIR_NAME, load_listings
+from .repository import DEFAULT_DATA_PATH, PHOTOS_DIR_NAME, index_listings, load_listings
 from .routes import PHOTOS_URL_PATH, router
 from .validation import SearchValidationError
 
@@ -43,18 +44,23 @@ class PhotoFiles(StaticFiles):
     """StaticFiles that answers 404 for a name the file system refuses to look up.
 
     Starlette maps a too-long name to 404 and re-raises any other OSError from
-    its lookup. On Windows, `os.stat` raises OSError (WinError 123, EINVAL) for
-    names the file system rejects outright (`*`, `?`, `<`, `>`, `"`, `|`), so
-    `GET /api/photos/*` would be a 500 with a logged traceback; on Linux those
-    are ordinary names that simply do not exist, a plain 404. This makes both
-    platforms agree: a file that cannot be looked up is a file that is not there.
+    its lookup. On Windows, `os.stat` raises OSError with `errno == EINVAL`
+    (WinError 123, "the filename, directory name, or volume label syntax is
+    incorrect") for names the file system rejects outright (`*`, `?`, `<`, `>`,
+    `"`, `|`), so `GET /api/photos/*` would be a 500 with a logged traceback; on
+    Linux those are ordinary names that simply do not exist, a plain 404. This
+    makes both platforms agree: a name that cannot be looked up is a file that
+    is not there. Only that one errno is mapped; any other OSError (permissions,
+    a disk that went away, ...) is still a real server error and propagates.
     """
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         try:
             return await super().get_response(path, scope)
-        except OSError:
-            raise StarletteHTTPException(status_code=404)
+        except OSError as exc:
+            if exc.errno == errno.EINVAL:
+                raise StarletteHTTPException(status_code=404)
+            raise
 
 
 # Every error the API emits, whatever its status, has this one shape:
@@ -129,7 +135,8 @@ def create_app(
     if listings is None:
         listings = load_listings(path, _env_path("LISTINGS_PHOTOS_PATH"))
     app.state.listings = listings
-    app.state.listings_by_key = {listing.key: listing for listing in listings}
+    # Also the uniqueness check for injected listings; load_listings ran it on a file.
+    app.state.listings_by_identity = index_listings(listings)
     app.state.reference_date_provider = reference_date_provider or today_utc
 
     # Only needed when the frontend is served from a different origin than the

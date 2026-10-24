@@ -4,16 +4,13 @@ import { MatchBadge } from "./MatchBadge";
 
 interface WhyThisMatchProps {
   listing: ListingDetailResponse;
-  /** The target budget the listing was scored against, as it appears in the URL ("" when none). */
-  targetBudget: string;
 }
 
-function budgetSentence(price: number, targetText: string, score: number | null): string {
-  if (score === null) {
+/** `target` is the server's parsed budget: null exactly when the budget component is unscored. */
+function budgetSentence(price: number, target: number | null, score: number | null): string {
+  if (target === null || score === null) {
     return "No target budget was set, so price did not count toward this match. Add one to your search to rank homes by how close they are to it.";
   }
-  const target = Number(targetText.trim());
-  if (!Number.isFinite(target) || target <= 0) return "Scored on how close the price is to your target budget.";
   const difference = price - target;
   if (difference === 0) return `Priced exactly at your ${formatPrice(target)} target.`;
   const percent = formatNumber((Math.abs(difference) / target) * 100);
@@ -31,7 +28,7 @@ function recencySentence(listedDate: string, referenceDate: string, score: numbe
   return `Listed ${plural(days, "day", "days")} ago, on ${listed}. Newer listings score higher.`;
 }
 
-export function WhyThisMatch({ listing, targetBudget }: WhyThisMatchProps) {
+export function WhyThisMatch({ listing }: WhyThisMatchProps) {
   const { budget, recency } = listing.scoreBreakdown;
   const overall =
     budget === null
@@ -48,7 +45,7 @@ export function WhyThisMatch({ listing, targetBudget }: WhyThisMatchProps) {
         <h3>
           <span>Budget</span> <span className="why__score">{budget === null ? "Not scored" : formatScore(budget)}</span>
         </h3>
-        <p>{budgetSentence(listing.price, targetBudget, budget)}</p>
+        <p>{budgetSentence(listing.price, listing.targetBudget, budget)}</p>
       </div>
       <div className="why__component">
         <h3>

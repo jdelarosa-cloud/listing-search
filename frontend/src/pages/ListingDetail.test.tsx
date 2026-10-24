@@ -30,6 +30,7 @@ const A2: ListingDetailResponse = {
   relevanceScore: 0.845,
   scoreBreakdown: { budget: 0.9, recency: 0.7166666666666667 },
   referenceDate: "2026-10-23",
+  targetBudget: 500000,
 };
 
 const B8: ListingDetailResponse = { ...A2, key: "MLS_B:B8", id: "B8", source: "MLS_B", address: "789 Elm Court" };
@@ -127,7 +128,9 @@ describe("ListingDetail", () => {
   it("explains a recency-only score when the search had no target budget", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(respond(200, { ...A2, price: 300000, relevanceScore: 0.7166666666666667, scoreBreakdown: { budget: null, recency: 0.7166666666666667 } }));
+      .mockResolvedValue(
+        respond(200, { ...A2, price: 300000, relevanceScore: 0.7166666666666667, scoreBreakdown: { budget: null, recency: 0.7166666666666667 }, targetBudget: null }),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     renderDetail("/listing/MLS_A/A2?city=Springfield");
@@ -145,6 +148,40 @@ describe("ListingDetail", () => {
     renderDetail("/listing/MLS_A/A2?targetBudget=500000");
 
     expect(await screen.findByText(/Priced \$30,000 \(6%\) below your \$500,000 target\./)).toBeInTheDocument();
+  });
+
+  it("explains the budget score from the budget the server parsed, not the raw URL text", async () => {
+    // "500_000" is not what the UI would send, but whatever the API accepted and echoed back is what it scored on.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, { ...A2, price: 600000, targetBudget: 600000, scoreBreakdown: { budget: 1, recency: 0.7 } })));
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=%20600000%20");
+
+    expect(await screen.findByText("Priced exactly at your $600,000 target.")).toBeInTheDocument();
+  });
+
+  it("reads the score breakdown to screen readers, not only on hover", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=500000");
+
+    const why = within(await screen.findByRole("region", { name: "Why this match" }));
+    const badge = why.getByTitle("budget: 0.900, recency: 0.717");
+    expect(badge).toHaveTextContent("Match 0.845, budget: 0.900, recency: 0.717");
+  });
+
+  it("renders two side tiles, without a duplicate-key warning, when the manifest repeats a photo", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const repeated = { ...A2, photos: [...A2.photos, A2.photos[1]] };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, repeated)));
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+
+    expect(container.querySelectorAll(".gallery__tile--side")).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "Interior of 456 Oak Ave, Springfield" })).toHaveLength(2);
+    const keyWarnings = consoleError.mock.calls.filter((call) => call.some((arg) => typeof arg === "string" && /same key/i.test(arg)));
+    expect(keyWarnings).toEqual([]);
+    consoleError.mockRestore();
   });
 
   it("back link returns to the search it was opened from, query string intact", async () => {

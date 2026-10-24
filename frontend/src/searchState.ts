@@ -13,7 +13,8 @@ export const EMPTY_FORM: SearchFormValues = {
   pageSize: DEFAULT_PAGE_SIZE,
 };
 
-const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "keyword", "targetBudget"] as const;
+/** The form's filter inputs, in the order they appear in a query string (page size and page are handled apart). */
+export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "keyword", "targetBudget"] as const;
 
 /**
  * The page URL's query string for a search: filters trimmed and blanks left

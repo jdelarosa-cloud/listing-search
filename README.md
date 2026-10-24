@@ -74,21 +74,23 @@ be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (193 tests: repository and photo manifest, validation, filtering, scoring,
-pagination, search pipeline, HTTP contract including the single-listing endpoint and photo
-serving, with unknown, illegal and traversal photo names all pinned to the 404 envelope):
+Backend (206 tests: repository, identity rule and photo manifest, validation, filtering,
+scoring, pagination, search pipeline, HTTP contract including the single-listing endpoint
+and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
+envelope and any other photo lookup failure left as a 500):
 
 ```bash
 cd backend
 pytest
 ```
 
-Frontend (75 tests: API client for search and single listing, search state in the URL,
+Frontend (78 tests: API client for search and single listing, search state in the URL,
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
-both pages, reset, photo fallback, card to detail and back, URL-encoded ids, the not-found
-page, detail page fields / photos / score explanation / 404 / errors), plus type checking
-and a production build:
+both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
+ids, the not-found page, detail page fields / photos / score explanation from the server's
+budget / screen-reader score breakdown / 404 / errors), plus type checking and a
+production build:
 
 ```bash
 cd frontend
@@ -162,7 +164,10 @@ ranked list.
 ```
 
 - `key` is `source:id`. `id` is only unique within a feed, so `source` + `id` is the
-  record identity (and the React key of each result card).
+  record identity (and the React key of each result card). Both parts are non-empty and
+  contain neither `/` nor `:`: a `/` could not be routed as `/api/listings/{source}/{id}`
+  and a `:` would let two identities collide on one `key`. A dataset that breaks this rule
+  is rejected at startup (`InvalidListingIdentityError`), like a duplicate identity is.
 - `photos` lists the listing's photos in manifest order (exterior first, then interior), each
   with a `url` the API serves (see `GET /api/photos/{file}` below) and a `caption`. A listing
   with no photos has `"photos": []`.
@@ -208,7 +213,9 @@ would be in a search.
 | `targetBudget` | number | none    | same rule and same error messages as in `GET /api/listings` |
 
 **Success (200)**: the same object as one search item, plus the `referenceDate` it was
-scored on. `GET /api/listings/MLS_A/A2?targetBudget=500000`:
+scored on and the `targetBudget` it was scored against (the parsed number, so the UI
+explains the budget score from what the server actually used, not from the raw URL text).
+`GET /api/listings/MLS_A/A2?targetBudget=500000`:
 
 ```json
 {
@@ -219,12 +226,13 @@ scored on. `GET /api/listings/MLS_A/A2?targetBudget=500000`:
   "...": "every other field of a search item, photos included",
   "relevanceScore": 0.845,
   "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 },
-  "referenceDate": "2026-10-23"
+  "referenceDate": "2026-10-23",
+  "targetBudget": 500000.0
 }
 ```
 
-Without `targetBudget` the score is recency only and `scoreBreakdown.budget` is `null`,
-as in a search.
+Without `targetBudget` the score is recency only, `scoreBreakdown.budget` is `null` as in
+a search, and `targetBudget` is `null`.
 
 **Unknown listing (404)**: `GET /api/listings/MLS_A/nope`
 
@@ -375,7 +383,7 @@ backend/
     scoring.py      budget/recency formulas, weights, rank order
     pagination.py   slice a ranked list into a Page
     search.py       filter -> score -> rank -> paginate
-    repository.py   load the JSON file and the photo manifest; enforce source+id uniqueness
+    repository.py   load the JSON file and the photo manifest; enforce the source+id identity rule and uniqueness
                     and that every manifest key names a listing
     models.py       Listing and Photo dataclasses
   tests/            one test module per module above, plus test_api.py (HTTP contract)

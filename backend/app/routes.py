@@ -92,9 +92,9 @@ def get_listing(
     target_budget: str | None = Query(None, alias="targetBudget"),
 ) -> dict[str, Any]:
     budget = parse_target_budget(target_budget)
-    listing = request.app.state.listings_by_key.get(f"{source}:{listing_id}")
+    listing = request.app.state.listings_by_identity.get((source, listing_id))
     if listing is None:
         raise HTTPException(status_code=404, detail=f"Listing {source}:{listing_id} not found")
     reference_date = request.app.state.reference_date_provider()
     scored = ScoredListing(listing, score_listing(listing, budget, reference_date))
-    return {**serialize(scored), "referenceDate": reference_date.isoformat()}
+    return {**serialize(scored), "referenceDate": reference_date.isoformat(), "targetBudget": budget}

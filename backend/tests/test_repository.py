@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 
 from app.models import Photo
-from app.repository import DuplicateListingError, OrphanPhotoEntryError, listing_from_dict, load_listings
+from app.repository import (
+    DuplicateListingError,
+    InvalidListingIdentityError,
+    OrphanPhotoEntryError,
+    index_listings,
+    listing_from_dict,
+    load_listings,
+)
 
 RECORD = {
     "id": "1", "source": "MLS_A", "address": "x", "city": "c", "state": "s", "zip": "z",
@@ -81,6 +88,47 @@ def test_invalid_date_fails_fast():
     }
     with pytest.raises(ValueError):
         listing_from_dict(record)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("id", "A/2", "'/'"),  # could never be routed as /api/listings/{source}/{id}
+        ("id", "B:1", "':'"),  # would collide with another identity in the source:id key
+        ("source", "MLS:A", "':'"),
+        ("source", "MLS/A", "'/'"),
+        ("id", "", "empty"),
+        ("id", "   ", "empty"),
+        ("source", "", "empty"),
+    ],
+)
+def test_identity_with_a_slash_colon_or_nothing_in_it_is_rejected(field, value, reason):
+    with pytest.raises(InvalidListingIdentityError, match=rf"Listing {field} must not .*{reason}") as info:
+        listing_from_dict({**RECORD, field: value})
+    assert repr(value) in str(info.value)
+
+
+def test_identity_rule_is_a_value_error_like_the_other_data_errors():
+    assert issubclass(InvalidListingIdentityError, ValueError)
+
+
+def test_invalid_identity_in_the_dataset_fails_at_load(tmp_path: Path):
+    path = write_dataset(tmp_path, [RECORD, {**RECORD, "id": "2/b"}])
+    with pytest.raises(InvalidListingIdentityError):
+        load_listings(path)
+
+
+def test_index_listings_maps_source_and_id_tuples(sample_listings):
+    index = index_listings(sample_listings)
+    assert len(index) == 12
+    assert index[("MLS_A", "A1")] is sample_listings[0]
+    assert ("MLS_A:A1", "") not in index
+
+
+def test_index_listings_rejects_a_repeated_identity():
+    first = listing_from_dict(RECORD)
+    with pytest.raises(DuplicateListingError, match="Duplicate listing identity: MLS_A:1"):
+        index_listings([first, listing_from_dict({**RECORD, "address": "elsewhere"})])
 
 
 def test_sample_manifest_gives_every_listing_an_exterior_and_an_interior(sample_listings):

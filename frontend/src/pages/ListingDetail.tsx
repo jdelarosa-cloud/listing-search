@@ -59,12 +59,12 @@ export function ListingDetail() {
         </div>
       )}
 
-      {state.status === "success" && <ListingView listing={state.listing} targetBudget={targetBudget} />}
+      {state.status === "success" && <ListingView listing={state.listing} />}
     </main>
   );
 }
 
-function ListingView({ listing, targetBudget }: { listing: ListingDetailResponse; targetBudget: string }) {
+function ListingView({ listing }: { listing: ListingDetailResponse }) {
   return (
     <article className="detail">
       <PhotoGallery listing={listing} />
@@ -100,7 +100,7 @@ function ListingView({ listing, targetBudget }: { listing: ListingDetailResponse
         </div>
 
         <aside className="detail__aside">
-          <WhyThisMatch listing={listing} targetBudget={targetBudget} />
+          <WhyThisMatch listing={listing} />
         </aside>
       </div>
     </article>

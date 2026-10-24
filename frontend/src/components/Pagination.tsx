@@ -20,7 +20,7 @@ export function Pagination({ result, busy, onPageChange }: PaginationProps) {
 
   return (
     <nav className="pagination" aria-label="Pagination">
-      <p className="pagination__summary" aria-live="polite">
+      <p className="pagination__summary">
         {describeRange(result)} · Page {result.page} of {Math.max(result.totalPages, 1)}
       </p>
       <div className="pagination__controls">

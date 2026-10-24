@@ -19,7 +19,6 @@ export interface ListingSearchState {
   dataRequest: SearchRequest | null;
   error: SearchError | null;
   search: (request: SearchRequest) => void;
-  reset: () => void;
 }
 
 /**
@@ -65,17 +64,8 @@ export function useListingSearch(): ListingSearchState {
     );
   }, []);
 
-  const reset = useCallback(() => {
-    controller.current?.abort();
-    latestRequestId.current += 1;
-    setStatus("idle");
-    setData(null);
-    setDataRequest(null);
-    setError(null);
-  }, []);
-
   // Cancel whatever is in flight if the component unmounts.
   useEffect(() => () => controller.current?.abort(), []);
 
-  return { status, data, dataRequest, error, search, reset };
+  return { status, data, dataRequest, error, search };
 }

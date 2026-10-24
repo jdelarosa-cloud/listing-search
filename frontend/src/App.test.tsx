@@ -109,6 +109,7 @@ const A2_DETAIL: ListingDetailResponse = {
   listedDate: "2026-09-02",
   description: "Updated kitchen, fenced yard, close to schools.",
   referenceDate: "2026-10-23",
+  targetBudget: 500000,
 };
 
 afterEach(() => {
@@ -392,9 +393,9 @@ describe("App", () => {
 
   it("encodes a source or id that needs it in the card link, and the detail page decodes it for the request", async () => {
     const user = userEvent.setup();
-    const odd = listing({ source: "MLS A", id: "A 2/b", address: "9 Odd Key Rd" });
+    const odd = listing({ source: "MLS A", id: "A 2&b", address: "9 Odd Key Rd" });
     const fetchMock = vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(ok(url.startsWith("/api/listings/") ? { ...odd, referenceDate: "2026-10-23" } : page([odd]))),
+      Promise.resolve(ok(url.startsWith("/api/listings/") ? { ...odd, referenceDate: "2026-10-23", targetBudget: 500000 } : page([odd]))),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -402,13 +403,13 @@ describe("App", () => {
     await screen.findByText("9 Odd Key Rd");
 
     const link = within(cards()[0]).getByRole("link");
-    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%2Fb?targetBudget=500000");
+    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%26b?targetBudget=500000");
 
     await user.click(link);
 
     expect(await screen.findByRole("heading", { level: 1, name: "9 Odd Key Rd" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%2Fb?targetBudget=500000");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS%20A/A%202%2Fb?targetBudget=500000");
+    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%26b?targetBudget=500000");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS%20A/A%202%26b?targetBudget=500000");
     expect(screen.getByText("MLS A · A 2/b")).toBeInTheDocument();
   });
 

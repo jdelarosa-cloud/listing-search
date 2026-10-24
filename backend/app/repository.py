@@ -2,8 +2,15 @@
 
 Deliberately does no filtering and no de-duplication: every supplied record
 (including "pending" listings and near-duplicates across feeds) is kept, because
-no requirement asks for them to be dropped. The only check is that
-source + id is unique, since that is how we identify a record.
+no requirement asks for them to be dropped. The only checks are on the record
+identity, since source + id is how we identify a record:
+
+- `(source, id)` must be unique (`index_listings`).
+- Neither `source` nor `id` may be empty or contain `/` or `:`. The API path is
+  `/api/listings/{source}/{id}`, so a `/` inside either part could never be
+  routed to its listing, and `Listing.key` joins them as `source:id`, so a `:`
+  would let two different identities collide on one key (`"A:B" + "C"` and
+  `"A" + "B:C"`).
 
 Photos come from a separate manifest, `photos.json`, keyed by `source:id`:
     {"MLS_A:A1": [{"file": "MLS_A-A1-exterior.jpg", "caption": "Exterior"}, ...]}
@@ -32,15 +39,34 @@ class DuplicateListingError(ValueError):
     """Raised when two records share the same source + id."""
 
 
+class InvalidListingIdentityError(ValueError):
+    """Raised when a record's source or id is empty or contains `/` or `:` (see module docstring)."""
+
+
 class OrphanPhotoEntryError(ValueError):
     """Raised when the photo manifest has an entry for a listing that does not exist."""
 
 
+_FORBIDDEN_IDENTITY_CHARACTERS = ("/", ":")
+
+
+def _check_identity_part(field: str, value: str) -> None:
+    if not value.strip():
+        raise InvalidListingIdentityError(f"Listing {field} must not be empty (got {value!r})")
+    for character in _FORBIDDEN_IDENTITY_CHARACTERS:
+        if character in value:
+            raise InvalidListingIdentityError(f"Listing {field} must not contain {character!r} (got {value!r})")
+
+
 def listing_from_dict(raw: dict[str, Any]) -> Listing:
     """Convert one raw JSON object into a Listing. Fails fast on bad data."""
+    listing_id = str(raw["id"])
+    source = str(raw["source"])
+    _check_identity_part("id", listing_id)
+    _check_identity_part("source", source)
     return Listing(
-        id=str(raw["id"]),
-        source=str(raw["source"]),
+        id=listing_id,
+        source=source,
         address=str(raw["address"]),
         city=str(raw["city"]),
         state=str(raw["state"]),
@@ -55,6 +81,17 @@ def listing_from_dict(raw: dict[str, Any]) -> Listing:
         status=str(raw["status"]),
         description=str(raw["description"]),
     )
+
+
+def index_listings(listings: list[Listing]) -> dict[tuple[str, str], Listing]:
+    """Map `(source, id)` to its listing, rejecting a repeated identity."""
+    by_identity: dict[tuple[str, str], Listing] = {}
+    for listing in listings:
+        identity = (listing.source, listing.id)
+        if identity in by_identity:
+            raise DuplicateListingError(f"Duplicate listing identity: {listing.key}")
+        by_identity[identity] = listing
+    return by_identity
 
 
 def load_photo_manifest(path: Path) -> dict[str, tuple[Photo, ...]]:
@@ -85,12 +122,7 @@ def load_listings(path: Path = DEFAULT_DATA_PATH, photos_path: Path | None = Non
         raw_records = json.load(handle)
 
     listings = [listing_from_dict(record) for record in raw_records]
-
-    seen: set[str] = set()
-    for listing in listings:
-        if listing.key in seen:
-            raise DuplicateListingError(f"Duplicate listing identity: {listing.key}")
-        seen.add(listing.key)
+    index_listings(listings)  # uniqueness check only; create_app builds the lookup it keeps
 
     if photos_path is None:
         photos_path = path.parent / PHOTOS_MANIFEST_NAME

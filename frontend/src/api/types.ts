@@ -57,9 +57,12 @@ export interface SearchResponse {
   referenceDate: string;
 }
 
-/** GET /api/listings/{source}/{id}: one listing, scored, and the date recency was measured from. */
+/** GET /api/listings/{source}/{id}: one listing, scored, with what it was scored against. */
 export interface ListingDetailResponse extends ListingResult {
+  /** The date recency was measured from. */
   referenceDate: string;
+  /** The parsed `targetBudget` the budget score used; null when none was given (budget then unscored). */
+  targetBudget: number | null;
 }
 
 export interface FieldError {

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.models import Photo
+from app.repository import DuplicateListingError
 
 from .factories import REFERENCE_DATE, make_listing
 
@@ -164,6 +165,15 @@ def test_records_are_identified_by_source_plus_id():
     assert {i["key"] for i in items} == {"MLS_A:42", "MLS_B:42"}
 
 
+def test_injected_listings_with_the_same_source_and_id_are_rejected_at_startup():
+    listings = [
+        make_listing(id="42", source="MLS_A", address="Feed A house"),
+        make_listing(id="42", source="MLS_A", address="The same house again"),
+    ]
+    with pytest.raises(DuplicateListingError, match="MLS_A:42"):
+        create_app(listings=listings, reference_date_provider=lambda: REFERENCE_DATE)
+
+
 def test_reference_date_provider_is_used_for_recency():
     listing = make_listing(listed_date=date(2026, 1, 1))
     client = TestClient(create_app(listings=[listing], reference_date_provider=lambda: date(2026, 1, 1) + timedelta(days=90)))
@@ -232,6 +242,23 @@ def test_unknown_or_illegal_photo_names_are_404_in_the_common_error_shape(sample
 
     assert response.status_code == 404
     assert response.json() == {"error": "not_found", "message": "Not Found", "details": []}
+
+
+def test_photo_lookup_failing_for_any_other_reason_is_still_a_server_error(sample_listings, monkeypatch):
+    """Only the illegal-name errno (EINVAL) becomes a 404; a permissions problem is a bug to log."""
+    import errno
+
+    from starlette.staticfiles import StaticFiles
+
+    async def denied(self, path, scope):
+        raise OSError(errno.EACCES, "permission denied")
+
+    monkeypatch.setattr(StaticFiles, "get_response", denied)
+    app = create_app(listings=sample_listings, reference_date_provider=lambda: REFERENCE_DATE)
+    response = TestClient(app, raise_server_exceptions=False).get("/api/photos/MLS_A-A1-exterior.jpg")
+
+    assert response.status_code == 500
+    assert response.json()["error"] == "internal_error"
 
 
 def test_listing_without_photos_serializes_an_empty_list():
@@ -324,13 +351,15 @@ def test_detail_returns_one_listing_scored_for_the_budget(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == ITEM_FIELDS | {"referenceDate"}
+    assert set(body) == ITEM_FIELDS | {"referenceDate", "targetBudget"}
     assert (body["key"], body["address"], body["city"]) == ("MLS_A:A2", "456 Oak Ave", "Springfield")
     assert round(body["relevanceScore"], 3) == 0.845
     assert body["scoreBreakdown"]["budget"] == pytest.approx(0.9)
     assert body["scoreBreakdown"]["recency"] == pytest.approx(1 - 51 / 180)
     assert [p["url"] for p in body["photos"]] == ["/api/photos/MLS_A-A2-exterior.jpg", "/api/photos/MLS_A-A2-interior.jpg"]
     assert body["referenceDate"] == "2026-10-23"
+    assert body["targetBudget"] == 500000.0
+    assert isinstance(body["targetBudget"], float)
 
 
 def test_detail_matches_the_same_listing_in_search_results(client):
@@ -338,13 +367,14 @@ def test_detail_matches_the_same_listing_in_search_results(client):
     from_search = next(i for i in client.get("/api/listings", params=params).json()["items"] if i["key"] == "MLS_B:B8")
     detail = client.get("/api/listings/MLS_B/B8", params={"targetBudget": "500000"}).json()
 
-    assert {k: v for k, v in detail.items() if k != "referenceDate"} == from_search
+    assert {k: v for k, v in detail.items() if k not in {"referenceDate", "targetBudget"}} == from_search
 
 
 @pytest.mark.parametrize("params", [{}, {"targetBudget": "   "}])
 def test_detail_without_a_budget_is_scored_on_recency_alone(client, params):
     body = client.get("/api/listings/MLS_A/A2", params=params).json()
 
+    assert body["targetBudget"] is None
     assert body["scoreBreakdown"]["budget"] is None
     assert body["relevanceScore"] == body["scoreBreakdown"]["recency"] == pytest.approx(1 - 51 / 180)
 
