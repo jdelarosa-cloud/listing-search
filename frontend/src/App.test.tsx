@@ -410,7 +410,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "9 Odd Key Rd" })).toBeInTheDocument();
     expect(currentLocation()).toBe("/listing/MLS%20A/A%202%26b?targetBudget=500000");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS%20A/A%202%26b?targetBudget=500000");
-    expect(screen.getByText("MLS A · A 2/b")).toBeInTheDocument();
+    expect(screen.getByText("MLS A · A 2&b")).toBeInTheDocument();
   });
 
   it("shows the not-found page, with a link to a new search, for an unknown path", async () => {
