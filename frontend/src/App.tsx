@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
 import type { SearchFormValues, SearchRequest } from "./api/types";
@@ -87,20 +87,21 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   const layout = layoutFromSearchParams(searchParams);
   const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
   const { status, data, dataRequest, error, search } = listingSearch;
+  // One rule decides which view is rendered. An explicit change (the Field | List toggle) takes effect at once.
+  // An implicit one (the URL's view changed only because the budget-derived default did) waits for a successful
+  // response to the new search, so while it loads, and if it fails, the screen keeps the view and results it has.
+  // The URL never carries a view just to hold the screen.
+  const [shown, setShown] = useState<ViewMode>(urlView);
+  const [syncedData, setSyncedData] = useState(data);
+  const [pulseOnArrival, setPulseOnArrival] = useState(false);
+  if (data !== syncedData) {
+    setSyncedData(data);
+    setPulseOnArrival(syncedData !== null && shown === "list" && urlView === "field");
+    setShown(urlView);
+  }
+  const view: ViewMode = data === null ? urlView : shown;
   // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
   const targetBudget = parseBudget((dataRequest ?? requestFromSearchParams(searchParams)).targetBudget);
-  // A Field that is only the budget-derived default (the URL names no view) has nothing to plot until a response
-  // scored against that budget is on screen, so until then the results on screen stay a List.
-  const view: ViewMode =
-    urlView === "field" && explicitViewFromSearchParams(searchParams) === null && data !== null && targetBudget === null ? "list" : urlView;
-
-  // The Field that replaces a pending List was just given its budget: its crosshair pulses as it appears.
-  const listWasPending = useRef(false);
-  const fieldPending = urlView === "field" && view === "list";
-  const pulseOnArrival = listWasPending.current;
-  useEffect(() => {
-    listWasPending.current = fieldPending;
-  }, [fieldPending]);
 
   // Every navigation to this page runs the search in the URL; location.key
   // changes even for an identical URL, so pressing Search twice searches twice.
@@ -116,13 +117,9 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   }, [location.key]);
 
   // The view the URL names stays through every search ("explicit wins"); without one the new search's own default applies,
-  // so adding a budget opens the Field and clearing it returns to the List.
+  // so adding a budget opens the Field and clearing it returns to the List (once that search succeeds).
   function go(request: SearchRequest, state?: SearchNavigationState, nextView?: ViewMode) {
-    // A budget the Field cannot use would default to the List and swap the plotted homes for cards; when the
-    // Field is on screen, name it so a failed search leaves it (with the note) where it was.
-    const keepsField =
-      view === "field" && request.targetBudget.trim() !== "" && defaultView(request.targetBudget) === "list";
-    const resolved = nextView ?? explicitViewFromSearchParams(searchParams) ?? (keepsField ? "field" : defaultView(request.targetBudget));
+    const resolved = nextView ?? explicitViewFromSearchParams(searchParams) ?? defaultView(request.targetBudget);
     const params = searchParamsFromRequest(request, resolved, layout);
     // Re-running the search already in the URL replaces its history entry
     // instead of stacking a duplicate.
@@ -163,7 +160,10 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
 
   // Switching view re-views the results on screen: same filters, the URL's List paging, the typed form untouched.
   function handleViewChange(next: ViewMode) {
-    if (listRequest && next !== view) go(listRequest, { keepForm: true }, next);
+    if (!listRequest || next === view) return;
+    setShown(next);
+    setPulseOnArrival(false);
+    go(listRequest, { keepForm: true }, next);
   }
 
   // The same homes laid out another way: only the URL changes, nothing is fetched.

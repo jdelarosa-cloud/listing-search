@@ -1749,7 +1749,8 @@ describe("App fit field motion", () => {
 
     await setBudgetOnField();
     await changeBudget("450000");
-    await waitFor(() => expect(homeButtons().length).toBeGreaterThan(0));
+    // Only the 450000 results name 123 Main St as on budget; the 500000 Field already had homes plotted.
+    await screen.findByRole("button", { name: /123 Main St.*on budget/ });
 
     expect(animate).not.toHaveBeenCalled();
   });
@@ -2301,7 +2302,7 @@ describe("App budget-derived default view", () => {
     expect(alert).toHaveTextContent(PREVIOUS_NOTE);
     expect(homeButtons()).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(new URLSearchParams(currentLocation().split("?")[1]).get("view")).toBe("field");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=abc");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveAttribute("aria-invalid", "true");
   });
 
@@ -2375,5 +2376,137 @@ describe("App budget-derived default view", () => {
 
     await waitFor(() => expect(homeButtons()).toHaveLength(4));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
+  });
+});
+
+/** Records whether the List of cards is ever in the document, between renders too, not only when a test looks. */
+function watchForList() {
+  let seen = false;
+  const check = () => {
+    if (document.querySelector('[aria-label="Listings"]')) seen = true;
+  };
+  const observer = new MutationObserver(check);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return {
+    check,
+    ever: () => {
+      check();
+      observer.disconnect();
+      return seen;
+    },
+  };
+}
+
+const VIEW_FAILURES = [
+  ["answers 500", SERVER_ERROR, /./],
+  ["fails at network level", () => Promise.reject(new TypeError("Failed to fetch")), /backend is running/],
+] as Array<[string, () => Promise<Response>, RegExp]>;
+
+describe("App rendered view: implicit changes wait for a successful response", () => {
+  it("submitting a budget from the Field's own panel keeps the Field on screen in flight and homes it on success, never showing the List", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(() => gate.promise.then(() => ok(FIELD_500K))));
+
+    const { container } = renderInView("/?view=field");
+    await findBudgetPrompt();
+    const list = watchForList();
+    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000{Enter}");
+
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000"));
+    list.check();
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector(".fit-budget")).not.toBeNull();
+    expect(container.querySelector(".fit-plot--busy")).not.toBeNull();
+
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
+    expect(list.ever()).toBe(false);
+  });
+
+  it.each(VIEW_FAILURES)("keeps the Field panel with the alert, and no List or note, when a budget submitted from the panel %s", async (_case, failure, message) => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(failure));
+
+    const { container } = renderInView("/?view=field");
+    await findBudgetPrompt();
+    const list = watchForList();
+    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000{Enter}");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).not.toHaveTextContent(PREVIOUS_NOTE);
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector(".fit-budget")).not.toBeNull();
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(list.ever()).toBe(false);
+  });
+
+  it("after an invalid budget on the default Field, clearing the budget keeps the Field while the search loads and lands on the List with all homes at '/'", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(FIELD_500K))
+        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }]))
+        .mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url))),
+    );
+
+    renderInView("/?targetBudget=500000");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.clear(screen.getByLabelText("Target budget (USD)"));
+    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(currentLocation()).toBe("/?targetBudget=abc");
+
+    await user.clear(screen.getByLabelText("Target budget (USD)"));
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(currentLocation()).toBe("/"));
+    expect(homeButtons()).toHaveLength(4);
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(cards()).toHaveLength(12));
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(currentLocation()).toBe("/");
+  });
+
+  it.each(VIEW_FAILURES)("keeps the plotted Field with the note, and writes no view to the URL, when clearing the budget on the default Field %s", async (_case, failure, message) => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockImplementationOnce(failure));
+
+    renderInView("/?targetBudget=500000");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.click(screen.getByRole("button", { name: /Remove filter/ }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(homeButtons()).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(currentLocation()).toBe("/");
+  });
+
+  it("an explicit toggle takes effect at once, before its request answers", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url))));
+
+    renderInView("/?targetBudget=500000");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.click(screen.getByRole("button", { name: "List" }));
+
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
   });
 });
