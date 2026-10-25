@@ -20,11 +20,11 @@ export function EmptyResults({ request, onSearch }: EmptyResultsProps) {
 
   return (
     <div className="empty-state">
-      <h2>No homes match these filters</h2>
-      <p>Nothing listed right now fits all of them, so try loosening one.</p>
+      <h2>{request.city.trim() === "" ? "No homes fit yet." : `No homes in ${request.city.trim()} fit yet.`}</h2>
+      <p>Nothing listed right now fits all of the filters, so try loosening one.</p>
       <div className="empty-state__actions">
         {actions.map(([label, changes]) => (
-          <button key={label} type="button" className="button button--secondary button--compact" onClick={() => onSearch(changes)}>
+          <button key={label} type="button" className="button button--outline" onClick={() => onSearch(changes)}>
             {label}
           </button>
         ))}

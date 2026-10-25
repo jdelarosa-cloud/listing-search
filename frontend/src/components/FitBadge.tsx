@@ -1,18 +1,18 @@
 import type { ScoreBreakdown } from "../api/types";
-import { describeMatch, formatPercent } from "../format";
+import { describeFit, formatPercent } from "../format";
 
-interface MatchBadgeProps {
+interface FitBadgeProps {
   score: number;
   breakdown: ScoreBreakdown;
   size?: "small" | "large";
 }
 
-export function MatchBadge({ score, breakdown, size = "small" }: MatchBadgeProps) {
-  const exact = describeMatch(score, breakdown);
+export function FitBadge({ score, breakdown, size = "small" }: FitBadgeProps) {
+  const exact = describeFit(score, breakdown);
   return (
-    <span className={`match-badge match-badge--${size}`} title={exact}>
-      <span className="match-badge__value">{formatPercent(score)} match</span>
-      <ScoreBar score={score} className="match-badge__bar" />
+    <span className={`fit-badge fit-badge--${size}`} title={exact}>
+      <span className="fit-badge__value">{formatPercent(score)} fit</span>
+      <ScoreBar score={score} className="fit-badge__bar" />
       {/* The title only shows on hover; this gives keyboard and screen-reader users the same exact values. */}
       <span className="visually-hidden">. {exact}</span>
     </span>

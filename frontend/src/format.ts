@@ -46,10 +46,40 @@ export function formatPercent(score: number): string {
   return `${Math.round(score * 100)}%`;
 }
 
-/** "Match 0.845: budget 0.900, recency 0.717", the exact values behind a percent badge. */
-export function describeMatch(score: number, breakdown: ScoreBreakdown): string {
+/** "Fit 0.845: budget 0.900, recency 0.717", the exact values behind a percent badge. */
+export function describeFit(score: number, breakdown: ScoreBreakdown): string {
   const budgetPart = breakdown.budget === null ? "budget n/a (no target budget)" : `budget ${formatScore(breakdown.budget)}`;
-  return `Match ${formatScore(score)}: ${budgetPart}, recency ${formatScore(breakdown.recency)}`;
+  return `Fit ${formatScore(score)}: ${budgetPart}, recency ${formatScore(breakdown.recency)}`;
+}
+
+/** "$25k", "$800", "$1.2M": a price gap short enough for a one-line reason. */
+export function formatCompactMoney(amount: number): string {
+  const value = Math.abs(amount);
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 1_000) return `$${Math.round(value / 1_000)}k`;
+  return `$${Math.round(value)}`;
+}
+
+/** "listed today", "listed 1 day ago", "listed 51 days ago". */
+export function describeListed(days: number): string {
+  if (days === 0) return "listed today";
+  return `listed ${days} ${days === 1 ? "day" : "days"} ago`;
+}
+
+export type ReasonTone = "over" | "under" | "exact" | "none";
+
+/**
+ * Why a home scored as it did, in a line: how far its price is from the target
+ * budget and how long ago it was listed. `target` is null when no budget was
+ * scored, and the line is then just the age.
+ */
+export function describeReason(price: number, listedDate: string, referenceDate: string, target: number | null): { text: string; tone: ReasonTone } {
+  const listed = describeListed(daysBetween(listedDate, referenceDate));
+  if (target === null) return { text: listed, tone: "none" };
+  const difference = price - target;
+  if (difference === 0) return { text: `on budget · ${listed}`, tone: "exact" };
+  const gap = `${formatCompactMoney(difference)} ${difference > 0 ? "over" : "under"}`;
+  return { text: `${gap} · ${listed}`, tone: difference > 0 ? "over" : "under" };
 }
 
 export function formatDate(isoDate: string): string {
@@ -88,6 +118,14 @@ export function addressInitials(address: string): string {
     .map((word) => word.charAt(0).toUpperCase())
     .join("");
   return letters || address.trim().charAt(0).toUpperCase() || "?";
+}
+
+/** "3 bd · 2 ba · 1,450 sq ft · $362/sq ft", the facts line of a result row. */
+export function describeFacts(listing: Pick<ListingResult, "bedrooms" | "bathrooms" | "sqft" | "price">): string {
+  const parts = [`${formatNumber(listing.bedrooms)} bd`, `${formatNumber(listing.bathrooms)} ba`, `${formatNumber(listing.sqft)} sq ft`];
+  const perSqft = formatPricePerSqft(listing.price, listing.sqft);
+  if (perSqft) parts.push(perSqft);
+  return parts.join(" · ");
 }
 
 export function listingPath(listing: Pick<ListingResult, "source" | "id">): string {

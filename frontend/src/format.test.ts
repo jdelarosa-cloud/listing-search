@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { addressInitials, daysBetween, describeMatch, formatDate, formatMoneyText, formatPercent, formatPricePerSqft, mapEmbedUrl, mapUrl, photoAlt, plural } from "./format";
+import {
+  addressInitials,
+  daysBetween,
+  describeFacts,
+  describeFit,
+  describeListed,
+  describeReason,
+  formatCompactMoney,
+  formatDate,
+  formatMoneyText,
+  formatPercent,
+  formatPricePerSqft,
+  mapEmbedUrl,
+  mapUrl,
+  photoAlt,
+  plural,
+} from "./format";
 
 describe("format helpers", () => {
   it.each([
@@ -54,8 +70,8 @@ describe("format helpers", () => {
   });
 
   it("keeps the exact score and breakdown for the badge tooltip", () => {
-    expect(describeMatch(0.845, { budget: 0.9, recency: 0.7166666666666667 })).toBe("Match 0.845: budget 0.900, recency 0.717");
-    expect(describeMatch(0.7, { budget: null, recency: 0.7 })).toBe("Match 0.700: budget n/a (no target budget), recency 0.700");
+    expect(describeFit(0.845, { budget: 0.9, recency: 0.7166666666666667 })).toBe("Fit 0.845: budget 0.900, recency 0.717");
+    expect(describeFit(0.7, { budget: null, recency: 0.7 })).toBe("Fit 0.700: budget n/a (no target budget), recency 0.700");
   });
 
   it("gives the price per square foot in whole dollars, or nothing without a size", () => {
@@ -76,5 +92,38 @@ describe("format helpers", () => {
 
   it("pluralises counts", () => {
     expect([plural(1, "bed", "beds"), plural(3, "bed", "beds"), plural(1.5, "bath", "baths")]).toEqual(["1 bed", "3 beds", "1.5 baths"]);
+  });
+});
+
+describe("result row text", () => {
+  it.each([
+    [25_000, "$25k"],
+    [-50_000, "$50k"],
+    [27_500, "$28k"],
+    [800, "$800"],
+    [1_200_000, "$1.2M"],
+    [2_000_000, "$2M"],
+  ])("abbreviates a price gap of %d as %s", (amount, expected) => {
+    expect(formatCompactMoney(amount)).toBe(expected);
+  });
+
+  it.each([
+    [0, "listed today"],
+    [1, "listed 1 day ago"],
+    [51, "listed 51 days ago"],
+  ])("describes %d days since listing as '%s'", (days, expected) => {
+    expect(describeListed(days)).toBe(expected);
+  });
+
+  it("describes a price over, under and exactly at the budget, and the age alone without one", () => {
+    expect(describeReason(525000, "2026-09-02", "2026-10-25", 500000)).toEqual({ text: "$25k over · listed 53 days ago", tone: "over" });
+    expect(describeReason(450000, "2026-10-25", "2026-10-25", 500000)).toEqual({ text: "$50k under · listed today", tone: "under" });
+    expect(describeReason(500000, "2026-10-24", "2026-10-25", 500000)).toEqual({ text: "on budget · listed 1 day ago", tone: "exact" });
+    expect(describeReason(500000, "2026-09-02", "2026-10-25", null)).toEqual({ text: "listed 53 days ago", tone: "none" });
+  });
+
+  it("joins the facts of a row, leaving out the price per square foot when the size is unknown", () => {
+    expect(describeFacts({ bedrooms: 3, bathrooms: 2, sqft: 1450, price: 525000 })).toBe("3 bd · 2 ba · 1,450 sq ft · $362/sq ft");
+    expect(describeFacts({ bedrooms: 1, bathrooms: 1.5, sqft: 0, price: 525000 })).toBe("1 bd · 1.5 ba · 0 sq ft");
   });
 });

@@ -55,7 +55,7 @@ export function CardCarousel({ listing, to }: CardCarouselProps) {
 
   return (
     <div
-      className="listing-card__media card-carousel"
+      className="listing-row__media card-carousel"
       onPointerEnter={() => setTouched(true)}
       onFocus={() => setTouched(true)}
       {...(multiple

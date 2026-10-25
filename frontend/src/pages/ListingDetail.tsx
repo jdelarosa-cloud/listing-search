@@ -5,16 +5,21 @@ import type { ListingDetailResponse } from "../api/types";
 import { FactsStrip } from "../components/FactsStrip";
 import { LocationMap } from "../components/LocationMap";
 import { PhotoCarousel } from "../components/PhotoCarousel";
-import { WhyThisMatch } from "../components/WhyThisMatch";
-import { formatPrice } from "../format";
+import { WhyItFits } from "../components/WhyItFits";
+import { formatPrice, plural } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
+
+interface ListingDetailProps {
+  /** The search currently on the results page (its query string and match count), when there is one. */
+  resultsOnScreen?: { search: string; total: number } | null;
+}
 
 /**
  * /listing/:source/:id?<the search it was opened from>. The query string is
  * the search page's own (see searchState.ts): targetBudget scores this
- * listing, and the whole string goes back on the "Back to results" link.
+ * listing, and the whole string goes back on the back link.
  */
-export function ListingDetail() {
+export function ListingDetail({ resultsOnScreen = null }: ListingDetailProps) {
   const { source = "", id = "" } = useParams();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -26,10 +31,13 @@ export function ListingDetail() {
     window.scrollTo(0, 0);
   }, [source, id]);
 
+  // The count is only quoted when it belongs to the very search this link goes back to.
+  const knownTotal = resultsOnScreen && resultsOnScreen.search === location.search.replace(/^\?/, "") ? resultsOnScreen.total : null;
+
   return (
     <main className="container detail-page">
       <Link className="back-link" to={{ pathname: "/", search: location.search }}>
-        <span aria-hidden="true">←</span> Back to results
+        <span aria-hidden="true">←</span> {knownTotal === null ? "Back to results" : `Back to your ${plural(knownTotal, "home", "homes")}`}
       </Link>
 
       {state.status === "loading" && <p className="status">Loading listing…</p>}
@@ -94,7 +102,7 @@ function ListingView({ listing }: { listing: ListingDetailResponse }) {
         </div>
 
         <aside className="detail__aside">
-          <WhyThisMatch listing={listing} />
+          <WhyItFits listing={listing} />
         </aside>
       </div>
     </article>

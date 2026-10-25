@@ -1,16 +1,21 @@
-const PLACEHOLDER_CARDS = 6;
+const PLACEHOLDER_ROWS = 6;
 
-/** Placeholder cards in the shape of ListingCard, shown until the first results arrive. */
+/** Placeholder rows in the shape of ListingRow, shown until the first results arrive. */
 export function ResultsSkeleton() {
   return (
-    <ul className="results-grid results-grid--skeleton" aria-hidden="true">
-      {Array.from({ length: PLACEHOLDER_CARDS }, (_, index) => (
-        <li className="skeleton-card" key={index}>
-          <div className="skeleton-card__photo shimmer" />
-          <div className="skeleton-card__body">
-            <span className="skeleton-card__bar skeleton-card__bar--price shimmer" />
-            <span className="skeleton-card__bar skeleton-card__bar--facts shimmer" />
-            <span className="skeleton-card__bar skeleton-card__bar--address shimmer" />
+    <ul className="index-list index-list--skeleton" aria-hidden="true">
+      {Array.from({ length: PLACEHOLDER_ROWS }, (_, index) => (
+        <li className="skeleton-row" key={index}>
+          <span className="skeleton-row__no shimmer" />
+          <div className="skeleton-row__photo shimmer" />
+          <div className="skeleton-row__main">
+            <span className="skeleton-row__bar skeleton-row__bar--address shimmer" />
+            <span className="skeleton-row__bar skeleton-row__bar--place shimmer" />
+            <span className="skeleton-row__bar skeleton-row__bar--facts shimmer" />
+          </div>
+          <div className="skeleton-row__side">
+            <span className="skeleton-row__bar skeleton-row__bar--price shimmer" />
+            <span className="skeleton-row__bar skeleton-row__bar--fit shimmer" />
           </div>
         </li>
       ))}

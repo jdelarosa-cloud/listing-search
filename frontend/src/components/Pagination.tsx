@@ -14,7 +14,7 @@ export function Pagination({ result, busy, onPageChange }: PaginationProps) {
     <nav className="pagination" aria-label="Pagination">
       <button
         type="button"
-        className="button button--secondary button--compact"
+        className="button button--pill"
         onClick={() => onPageChange(result.page - 1)}
         disabled={busy || !hasPrevious}
       >
@@ -22,7 +22,7 @@ export function Pagination({ result, busy, onPageChange }: PaginationProps) {
       </button>
       <button
         type="button"
-        className="button button--secondary button--compact"
+        className="button button--pill"
         onClick={() => onPageChange(result.page + 1)}
         disabled={busy || !hasNext}
       >

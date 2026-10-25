@@ -3,7 +3,7 @@
 A small full-stack property-listing search: a **Python + FastAPI** API over the sample
 `sample_listings.json` (held in memory, no database) and a **React + TypeScript** UI that
 filters listings, ranks them by relevance (budget closeness + recency), pages through
-the results as photo cards, and opens a detail page per listing.
+the results as an index of rows, and opens a detail page per listing.
 
 Contents
 
@@ -66,9 +66,11 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. The page loads all listings on start; enter filters and press
-**Search**, or **Reset** to clear them. Click a card to open that listing's page
-(`/listing/<source>/<id>`); **Back to results** returns to the same search and page. The
+Open http://localhost:5173. The page loads all listings on start; fill in the blanks of the
+sentence at the top ("Show me homes in ... around ... with ... bedrooms") and press **Find
+homes** (or Enter), click the `x` after a filled blank to drop that filter, or **Clear** to
+reset them. Click a row to open that listing's page (`/listing/<source>/<id>`); **Back to
+your N homes** returns to the same search and page. The
 search lives in the URL (`/?city=Springfield&targetBudget=500000&page=2`), so a search can
 be bookmarked or shared and browser Back/Forward move between searches.
 
@@ -84,17 +86,18 @@ cd backend
 pytest
 ```
 
-Frontend (131 tests: API client for search and single listing, search state in the URL,
-formatting helpers, cards, filter submission, pagination, browser Back, validation error,
+Frontend (161 tests: API client for search and single listing, search state in the URL,
+formatting helpers (including the reason line and facts line), rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
-both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
+both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
 ids, the not-found page, the embedded location map, detail page fields / photos / score explanation from the server's
-budget / screen-reader score breakdown / 404 / errors, the percent match badge and its bars,
-the results header sentence and filter chips, the Per page select, skeleton loading and the
+budget / screen-reader score breakdown / 404 / errors, the percent fit badge and its bars,
+the results header sentence, the `x` clear buttons, auto-sizing blanks, rank numbers across
+pages, the Per page select, skeleton loading and the
 photo shimmer, price per square foot, the actionable empty states, the detail photo
 carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
-exposed), the card carousel (arrows that do not navigate, swipe that does not open the
-listing, one image per card, no button inside a link) and the `useCarousel` / `useSwipe`
+exposed), the row carousel (arrows that do not navigate, swipe that does not open the
+listing, one image per row, no button inside a link) and the `useCarousel` / `useSwipe`
 hooks), plus type checking and a production build:
 
 ```bash
@@ -339,9 +342,9 @@ first: purely newest-first.
   requirement asks for either; both are easy to add as another predicate in
   `filtering.py` if asked.
 - **Validation lives in one place, the backend.** The UI uses plain text inputs and shows
-  the API's messages next to the fields. That means every rule is tested once, at the API
+  the API's messages next to the blanks. That means every rule is tested once, at the API
   contract, and the UI can never disagree with the server. The cost: the browser does not
-  stop you typing "abc" into a price box, you find out on Search.
+  stop you typing "abc" into a price box, you find out on Find homes.
 - **Query parameters are parsed as raw strings** rather than letting FastAPI/pydantic coerce
   them, so that *all* problems come back together in one 400 with a stable shape. Each
   value is matched against a strict decimal regex before conversion, so the many things
@@ -362,15 +365,15 @@ first: purely newest-first.
   inconsistencies; a fuzzy match would hide which records were actually matched, so it
   was left out until there is a concrete rule to implement.
 - **Stale responses:** the UI aborts the previous request when a new one starts and ignores
-  any late result from an older request (`useListingSearch`). Search stays enabled while
+  any late result from an older request (`useListingSearch`). Find homes stays enabled while
   loading for the same reason: a new search supersedes a slow one.
 - **A failed search never discards results.** The hook keeps the last successful response
   (and the request that produced it) through a 400 or a network error, so a typo in one
-  field does not blank the page; the error alert says the cards are from the previous search,
-  and Previous/Next page through *that* search, not the rejected one. The cards link to
+  field does not blank the page; the error alert says the rows are from the previous search,
+  and Previous/Next page through *that* search, not the rejected one. The rows link to
   their detail pages with the query string of that search too, so a listing opened after a
   rejected search is still scored against the budget of the results on screen.
-- **The search lives in the URL.** Every Search, page change and Reset writes the query
+- **The search lives in the URL.** Every search, page change and Clear writes the query
   string, and the page runs whatever search the URL describes (on load, on the back link
   from a listing, on browser Back/Forward). The detail page carries the same query string,
   uses its `targetBudget` for the score, and its back link is `/?<same query>`. The results
@@ -399,7 +402,7 @@ backend/
   tests/            one test module per module above, plus test_api.py (HTTP contract)
   requirements.txt / requirements-dev.txt   pinned dependencies
 frontend/
-  index.html                    Google Fonts link (Fraunces, Nunito Sans)
+  index.html                    Google Fonts link (Instrument Serif, Geist, Geist Mono)
   src/
     main.tsx                    BrowserRouter around App
     App.tsx                     routes (/ and /listing/:source/:id); the search page: URL <->
@@ -408,8 +411,8 @@ frontend/
     searchState.ts              search <-> page-URL query string, form defaults
     searchState.test.ts
     format.ts                   price, price per sq ft, score as a percent or to 3 decimals
-                                (rounded here only), typed money, dates, alt text, initials,
-                                detail and map URLs
+                                (rounded here only), typed money, the reason and facts lines,
+                                dates, alt text, initials, detail and map URLs
     format.test.ts
     setupTests.ts               jest-dom matchers, cleanup, window.scrollTo stub
     hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard, last good result
@@ -419,29 +422,29 @@ frontend/
     api/listingsClient.test.ts
     api/types.ts                request/response types (mirror the API contract)
     pages/ListingDetail.tsx     the detail page: back link, photo carousel, facts, description,
-                                location, why this match
+                                location, why it fits
     pages/ListingDetail.test.tsx
-    components/Hero.tsx         headline band above the search card
-    components/SearchForm.tsx   labelled inputs, Search / Reset
-    components/ResultsHeader.tsx  results sentence, range and page, filter chips, Per page
-    components/ResultsSkeleton.tsx  six shimmering placeholder cards before the first results
-    components/ResultsGrid.tsx  the card grid, its staggered fade-up, dimmed while a search loads
+    components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
+    components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
+    components/ResultsHeader.tsx  "4 homes fit · sorted by fit", range and page, Per page
+    components/ResultsSkeleton.tsx  six shimmering placeholder rows before the first results
+    components/ResultsIndex.tsx the ranked list of rows, dimmed while a search loads
     components/EmptyResults.tsx no-match state with Clear city / Widen price range /
                                 Clear keyword / Reset all filters
-    components/ListingCard.tsx  one result: photo, price, beds / baths / sqft / price per sq ft,
-                                address, status
-    components/MatchBadge.tsx   the match percent badge and the score bar (ScoreBar)
+    components/ListingRow.tsx   one result row: rank, photo, address and place, facts, price, fit
+                                badge, reason line
+    components/FitBadge.tsx     the fit percent badge and the score bar (ScoreBar)
     components/ListingPhoto.tsx photo that shimmers until loaded, initials fallback; pending /
                                 sold ribbon
     components/PhotoCarousel.tsx detail-page carousel: sliding stage, arrows, thumbnails, keyboard, swipe
-    components/CardCarousel.tsx  the photo area of a result card: one photo, hover arrows, dots, swipe
+    components/CardCarousel.tsx  the photo area of a result row: one photo, hover arrows, dots, swipe
     hooks/useCarousel.ts        useCarousel (index, wraps, clamps) and useSwipe (pointer swipe)
     components/LocationMap.tsx  OpenStreetMap embed iframe, shimmer until loaded, coordinates and
                                 "Open larger map" link
     components/FactsStrip.tsx   beds, baths, sqft, price / sq ft, status, listed date, source + id
-    components/WhyThisMatch.tsx budget and recency as percents with bars, in plain English
+    components/WhyItFits.tsx    budget and recency as percents with bars, in plain English
     components/Pagination.tsx   Previous / Next
-    styles.css                  palette variables, layout, motion
+    styles.css                  palette and type variables, layout, motion
   package.json / package-lock.json
 data/sample_listings.json       the supplied dataset (unchanged)
 data/photos.json                photo manifest: source:id -> [{file, caption}]
@@ -450,18 +453,65 @@ data/photos/                    84 JPEGs, seven per listing (exterior, then room
 
 ## 10. Design
 
-The UI aims for a warm, calm home-search feel: restraint and precise spacing rather than
-effects.
+The identity is deliberately plain paper and ink, with one hot signal colour: restraint and
+exact spacing rather than effects. The working name is **fitfield** (it appears only in the
+header, the page title and this README); the score is called **"fit"** everywhere in the UI
+("84% fit"), while the API keeps `relevanceScore`.
 
-- **Palette** (CSS variables at the top of `styles.css`, used for every colour): linen page
-  background `#FAF7F2`, ink text `#1E2A26`, deep forest green `#1F4D3A` for the header, hero,
-  headings and buttons, a terracotta accent `#D9734A` for the match badge and the primary
-  button's hover, and sage `#DCE6DF` for chips, dividers and photo placeholders. Cards are
-  white with a soft warm shadow. Text pairs are at least 4.5:1; that is why the badge and the
-  hovered button put ink, not white, on terracotta.
-- **Type**: Fraunces, a soft serif, for the hero headline, prices and page titles; Nunito
-  Sans for body text and controls. Both load from Google Fonts in `index.html`, with
-  serif / sans-serif system fallbacks.
+- **Palette** (CSS variables at the top of `styles.css`; no other colours, no gradients, no
+  shadows): paper `#F2F2EE` page, surface `#FFFFFF` for hovered rows and panels, ink `#14161A`
+  for text, borders and primary buttons, ink-muted `#5A5C61` for secondary text, hairline
+  `#D6D6CF` for dividers and photo placeholders, **signal** `#FF5A36` and **cobalt** `#2D5BFF`
+  for fills and large marks only, and their `-ink` variants (`#C2330F`, `#2347E0`) for text:
+  signal-ink marks "over budget" and validation errors, cobalt-ink marks "under budget" and
+  the sentence's filled blanks. Measured contrast (WCAG relative luminance): ink on paper
+  16.1:1, ink on surface 18.1:1, muted on paper 6.0:1 / on surface 6.7:1, signal-ink on paper
+  5.0:1 / on surface 5.6:1, cobalt-ink on paper 6.1:1 / on surface 6.9:1, paper on ink
+  16.1:1; every text pairing is at least 4.5:1. Ink on signal (hovered primary button) is
+  5.8:1.
+- **Type**: Instrument Serif (regular and italic) for the search sentence, row addresses,
+  rank numbers, page titles and addresses; Geist (400, 500) for UI text, buttons and prices;
+  Geist Mono (400, 500) for data: fit percentages, facts, reasons, counters, the footer. All
+  three load from Google Fonts in `index.html`, with system serif / sans / monospace
+  fallbacks.
+- **Shape**: drawn, not floating. 1 px ink or hairline borders instead of shadows, a 6 px
+  radius on rows, photos and panels, pills for buttons and small controls. Focus ring on
+  every interactive element: 2 px ink outline with a 2 px offset (inside the button instead,
+  on the buttons that sit over photos).
+- **Search sentence**: the search is a sentence with editable blanks: "Show me homes in
+  [anywhere] around [any budget] with [any]+ bedrooms. *Priced from* [no minimum] *to* [no
+  maximum], *mentioning* [anything]." Each blank is a real `<input>`, an underlined italic word
+  (cobalt-ink when filled, muted placeholder when empty) that **sizes itself to its
+  content**: a hidden mirror span with the same font measures the text and sets the input's
+  width (`AutoSizeInput`), re-measured when fonts finish loading and when the font size
+  changes at a breakpoint; `field-sizing` is not used because Firefox and Safari lack it.
+  Accessible names stay the plain labels (`City`, `Target budget (USD)`, ...) via
+  `aria-label`. Money blanks show "$500,000" while not focused (an overlay; the input keeps
+  the typed `500000`). A filled blank has a small `x` button, `Remove filter: <label>`, that
+  clears it and searches again from page 1; these replace the old chips. Enter in any blank
+  or "Find homes" submits; "Clear" resets everything. A blank the API rejects gets
+  `aria-invalid` and a wavy signal-ink underline, and the messages are listed under the
+  sentence in a `role="alert"` box that also says the rows below are from the previous
+  search.
+- **Results as an index**: one home per row (`No.`, photo, address and place, facts, price,
+  fit), not a card grid: rank in Instrument Serif ("01"; page 2 of 10 starts at "11"), a 4:3
+  200 px thumbnail with the card carousel, address in serif 24 px with the stretched link,
+  facts in mono ("3 bd · 2 ba · 1,450 sq ft · $362/sq ft"), price, "84% fit" with a bar (ink
+  track, signal fill) and a one-line reason: "$25k over · listed 53 days ago" in signal-ink
+  when over budget, cobalt-ink when under, ink when exact or without a budget ("listed
+  today" for 0 days). Days are counted from the response's `referenceDate`. A "Pending" or
+  "Sold" listing carries an ink-outlined pill on its photo. A hairline separates the rows,
+  an ink rule sits above the first, and a hovered row turns surface white. Below 640 px the
+  photo goes full width above the text; between 640 and 960 px the price and fit drop under
+  the address.
+- **Results header and footer**: "4 homes fit · sorted by fit" (or "No homes fit these
+  filters") with the range and page in small mono, and the Per page select and ink
+  Previous / Next pills at the right. The footer reads "Listings from MLS_A and MLS_B · fit
+  measured from Oct 25, 2026 (today, UTC)"; the date part appears once a response has.
+- **Detail page**: "Back to your 4 homes" (or "Back to results" when the search on screen is
+  not the one the link goes back to), the address as a large serif title, price in Geist, a
+  mono facts strip with hairline cells, the photo carousel and map in hairline frames, and a
+  "Why it fits" panel with the same fit badge and budget / recency bars.
 - **Privacy note**: every page loads its fonts from fonts.googleapis.com, which sees the
   visitor's IP address and, through the stylesheet request, the page origin. Opening a
   listing also makes the browser fetch the map from openstreetmap.org, which sees the IP
@@ -473,32 +523,20 @@ effects.
   lazy-loaded `<iframe>` (street-level bounding box, marker on the listing; drag to pan,
   scroll or buttons to zoom). No library, API key or dependency, and no tile-usage policy of
   our own to honour. The frame shimmers until the iframe loads, then fades in.
-- **Layout**: a green hero with the search form as one white card overlapping its bottom
-  edge; results in a 1 / 2 / 3-column grid at 0 / 640 / 1024 px, 12 px radius, 4:3 photos.
-  The detail page opens on a photo carousel (price and address in Fraunces follow it), then a
-  facts strip, the description and location, and a "Why this match" panel.
 - **Photo carousels**: the detail page shows one large 4:3 (3:2 from 768 px) stage that slides
-  between the listing's seven photos, with 44 px arrows, a caption and "3 of 7" pill, a
-  thumbnail strip that scrolls inside itself, ArrowLeft / ArrowRight / Home / End on the
-  focused carousel, swipe, and a polite live announcement; the current photo and its
-  neighbours load eagerly and slides beyond them are marked lazy, but the thumbnail strip
+  between the listing's seven photos, with 44 px paper-filled arrows, a mono caption and
+  "3 of 7" pill, a thumbnail strip that scrolls inside itself, ArrowLeft / ArrowRight / Home /
+  End on the focused carousel, swipe, and a polite live announcement; the current photo and
+  its neighbours load eagerly and slides beyond them are marked lazy, but the thumbnail strip
   uses the same full-size images, so the detail page fetches all seven photos (about 1.4 MB
-  for A2) while each card fetches one. Result cards render only the current photo (so a
-  page of 10 cards requests 10 images), with 32 px arrows that appear on hover or focus
-  (always visible on touch screens), seven dots and swipe. The card is an `<article>` whose
-  address link is stretched over the card body and an empty, non-focusable link overlays
-  the photo (so middle-click, the context menu and the URL preview work there too), and no
-  button sits inside an `<a>`. The slide animation is off under `prefers-reduced-motion`.
-- **Motion**: one staggered fade-up of the cards per result load and a gentle photo zoom on
-  card hover, both CSS only and both switched off under `prefers-reduced-motion`.
-- **Match score**: the badge reads "85% match", a whole percent, over a 4 px sage track with
-  a terracotta fill; its tooltip and screen-reader text keep the score to 3 decimals and the
-  budget / recency breakdown. "Why this match" shows budget and recency the same way.
-- **Results header**: a Fraunces sentence about the results on screen ("4 homes in
-  Springfield near $500,000") with the range and page in small muted type, one sage chip per
-  active filter (ink text, terracotta on hover and focus; × removes the filter and searches
-  again from page 1), and the Per page select beside Previous / Next.
-- **Skeleton loading**: until the first results arrive, six placeholder cards in the shape of
-  a listing card, sage with a slow left-to-right shimmer; a later search dims the cards on
-  screen to 60 % instead. Photos shimmer the same way until loaded, then fade in over
-  200 ms. The shimmer and the fade are off under `prefers-reduced-motion`.
+  for A2) while each row fetches one. Result rows render only the current photo (so a page of
+  10 rows requests 10 images), with 32 px arrows that appear on hover or focus (always
+  visible on touch screens), seven dots and swipe. The row is an `<article>` whose address
+  link is stretched over it and an empty, non-focusable link overlays the photo (so
+  middle-click, the context menu and the URL preview work there too), and no button sits
+  inside an `<a>`. The slide animation is off under `prefers-reduced-motion`.
+- **Motion**: only the carousel slide and the loading shimmer, both off under
+  `prefers-reduced-motion`.
+- **Skeleton loading**: until the first results arrive, six placeholder rows in the shape of
+  a result row, hairline with a slow left-to-right shimmer; a later search dims the rows on
+  screen to 55 % instead. Photos shimmer the same way until loaded, then fade in over 200 ms.

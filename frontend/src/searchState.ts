@@ -1,4 +1,5 @@
 import type { SearchFormValues, SearchRequest } from "./api/types";
+import { formatMoneyText } from "./format";
 
 export const DEFAULT_PAGE_SIZE = "10";
 export const PAGE_SIZE_OPTIONS = ["5", "10", "25", "50"];
@@ -53,4 +54,20 @@ export function formFromRequest(request: SearchRequest): SearchFormValues {
   const form: SearchFormValues = { ...EMPTY_FORM, pageSize: request.pageSize };
   for (const field of FILTER_FIELDS) form[field] = request[field];
   return form;
+}
+
+export type FilterField = (typeof FILTER_FIELDS)[number];
+
+const FILTER_LABELS: Record<FilterField, (value: string) => string> = {
+  city: (value) => value,
+  targetBudget: (value) => `Near ${formatMoneyText(value)}`,
+  minPrice: (value) => `From ${formatMoneyText(value)}`,
+  maxPrice: (value) => `Up to ${formatMoneyText(value)}`,
+  minBedrooms: (value) => `${value}+ beds`,
+  keyword: (value) => `“${value}”`,
+};
+
+/** The wording of a set filter in "Remove filter: ..." ("Near $500,000", "3+ beds"). */
+export function describeFilter(field: FilterField, value: string): string {
+  return FILTER_LABELS[field](value.trim());
 }

@@ -128,8 +128,8 @@ describe("ListingDetail", () => {
     expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox");
     expect(screen.getByText("38.7791, -77.1901")).toBeInTheDocument();
 
-    const why = within(screen.getByRole("region", { name: "Why this match" }));
-    expect(why.getByText("85% match")).toBeInTheDocument();
+    const why = within(screen.getByRole("region", { name: "Why it fits" }));
+    expect(why.getByText("85% fit")).toBeInTheDocument();
     expect(why.getByRole("heading", { name: "Budget 90%" })).toBeInTheDocument();
     expect(why.getByText(/Priced \$25,000 \(5%\) above your \$500,000 target\./)).toBeInTheDocument();
     expect(why.getByRole("heading", { name: "Recency 72%" })).toBeInTheDocument();
@@ -164,11 +164,11 @@ describe("ListingDetail", () => {
 
     renderDetail("/listing/MLS_A/A2?city=Springfield");
 
-    const why = within(await screen.findByRole("region", { name: "Why this match" }));
+    const why = within(await screen.findByRole("region", { name: "Why it fits" }));
     expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS_A/A2", expect.anything());
     expect(why.getByRole("heading", { name: "Budget Not scored" })).toBeInTheDocument();
     expect(why.getByText(/No target budget was set/)).toBeInTheDocument();
-    expect(why.getByText(/overall match is the recency score alone/)).toBeInTheDocument();
+    expect(why.getByText(/overall fit is the recency score alone/)).toBeInTheDocument();
   });
 
   it("says when a home is below the target budget", async () => {
@@ -193,9 +193,9 @@ describe("ListingDetail", () => {
 
     renderDetail("/listing/MLS_A/A2?targetBudget=500000");
 
-    const why = within(await screen.findByRole("region", { name: "Why this match" }));
-    const badge = why.getByTitle("Match 0.845: budget 0.900, recency 0.717");
-    expect(badge).toHaveTextContent("85% match. Match 0.845: budget 0.900, recency 0.717");
+    const why = within(await screen.findByRole("region", { name: "Why it fits" }));
+    const badge = why.getByTitle("Fit 0.845: budget 0.900, recency 0.717");
+    expect(badge).toHaveTextContent("85% fit. Fit 0.845: budget 0.900, recency 0.717");
   });
 
   it("renders a repeated photo as separate slides without a duplicate-key warning", async () => {
@@ -513,15 +513,15 @@ describe("ListingDetail carousel, facts and score display", () => {
 
     renderDetail("/listing/MLS_A/A2?targetBudget=500000");
 
-    const region = await screen.findByRole("region", { name: "Why this match" });
+    const region = await screen.findByRole("region", { name: "Why it fits" });
     const why = within(region);
-    expect(region.querySelector(".match-badge--large")).toHaveTextContent(/^85% match/);
+    expect(region.querySelector(".fit-badge--large")).toHaveTextContent(/^85% fit/);
     expect(why.getByRole("heading", { name: "Budget 90%" })).toBeInTheDocument();
     expect(why.getByRole("heading", { name: "Recency 72%" })).toBeInTheDocument();
     const bars = Array.from(region.querySelectorAll<HTMLElement>(".score-bar"));
     expect(bars.every((bar) => bar.getAttribute("role") === "presentation")).toBe(true);
     expect(bars.map((bar) => bar.querySelector<HTMLElement>("span")?.style.width)).toEqual(["85%", "90%", "72%"]);
-    expect(why.getByTitle("Match 0.845: budget 0.900, recency 0.717")).toBeInTheDocument();
+    expect(why.getByTitle("Fit 0.845: budget 0.900, recency 0.717")).toBeInTheDocument();
   });
 
   it("draws no budget bar when the budget was not scored", async () => {
@@ -532,11 +532,11 @@ describe("ListingDetail carousel, facts and score display", () => {
 
     renderDetail("/listing/MLS_A/A2");
 
-    const region = await screen.findByRole("region", { name: "Why this match" });
+    const region = await screen.findByRole("region", { name: "Why it fits" });
     expect(within(region).getByRole("heading", { name: "Budget Not scored" })).toBeInTheDocument();
     expect(region.querySelectorAll(".why__bar")).toHaveLength(1);
-    expect(within(region).getByTitle("Match 0.717: budget n/a (no target budget), recency 0.717")).toHaveTextContent(
-      "72% match. Match 0.717: budget n/a (no target budget), recency 0.717",
+    expect(within(region).getByTitle("Fit 0.717: budget n/a (no target budget), recency 0.717")).toHaveTextContent(
+      "72% fit. Fit 0.717: budget n/a (no target budget), recency 0.717",
     );
   });
 });

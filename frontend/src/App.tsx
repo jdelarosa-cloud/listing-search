@@ -3,19 +3,18 @@ import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, us
 
 import type { SearchFormValues, SearchRequest } from "./api/types";
 import { EmptyResults } from "./components/EmptyResults";
-import { Hero } from "./components/Hero";
 import { Pagination } from "./components/Pagination";
-import { ResultsGrid } from "./components/ResultsGrid";
 import { ResultsHeader } from "./components/ResultsHeader";
+import { ResultsIndex } from "./components/ResultsIndex";
 import { ResultsSkeleton } from "./components/ResultsSkeleton";
-import { SearchForm } from "./components/SearchForm";
+import { SearchSentence } from "./components/SearchSentence";
 import { formatDate } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
 import { ListingDetail } from "./pages/ListingDetail";
-import { EMPTY_FORM, formFromRequest, requestFromSearchParams, searchParamsFromRequest } from "./searchState";
+import { EMPTY_FORM, formFromRequest, type FilterField, requestFromSearchParams, searchParamsFromRequest } from "./searchState";
 
 // A failed search leaves the previous results on screen (see useListingSearch);
-// say so, or the user may think the stale cards answer their new search.
+// say so, or the user may think the stale rows answer their new search.
 const PREVIOUS_RESULTS_NOTE = "The results below are from your previous search.";
 
 interface SearchNavigationState {
@@ -37,19 +36,21 @@ export function App() {
   // way back they are on screen at once while the search re-runs, and a
   // rejected search reached with browser Back still has them to fall back on.
   const listingSearch = useListingSearch();
+  const { data, dataRequest } = listingSearch;
+  const resultsOnScreen = data && dataRequest ? { search: searchParamsFromRequest(dataRequest).toString(), total: data.total } : null;
 
   return (
     <>
       <header className="site-header">
         <div className="container site-header__inner">
           <Link to="/" className="brand">
-            Listing Search
+            fitfield
           </Link>
         </div>
       </header>
       <Routes>
         <Route path="/" element={<SearchPage listingSearch={listingSearch} />} />
-        <Route path="/listing/:source/:id" element={<ListingDetail />} />
+        <Route path="/listing/:source/:id" element={<ListingDetail resultsOnScreen={resultsOnScreen} />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>
@@ -90,12 +91,16 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
     go({ ...form, page: 1 });
   }
 
-  // Chips and the empty-state buttons edit the search on screen, so the form
-  // follows them, and like Search they start again from page 1.
+  // The sentence's × buttons and the empty-state buttons edit the search on
+  // screen, so the form follows them, and like Search they start again from page 1.
   function searchWith(changes: Partial<SearchFormValues>) {
     const merged: SearchRequest = { ...(dataRequest ?? { ...form, page: 1 }), ...changes, page: 1 };
     setForm(formFromRequest(merged));
     go(merged);
+  }
+
+  function clearFilter(field: FilterField) {
+    searchWith({ [field]: "" });
   }
 
   function handleReset() {
@@ -117,64 +122,87 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   const busy = status === "loading";
   const fieldErrors = groupFieldErrors(error);
   const linkSearch = dataRequest ? searchParamsFromRequest(dataRequest).toString() : "";
+  // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
+  const targetBudget = dataRequest && dataRequest.targetBudget.trim() !== "" && Number.isFinite(Number(dataRequest.targetBudget)) ? Number(dataRequest.targetBudget) : null;
 
   return (
-    <main>
-      <Hero />
+    <>
+      <main>
+        <section className="container sentence-section" aria-labelledby="sentence-kicker">
+          <h1 id="sentence-kicker" className="kicker">
+            Find a home that fits
+          </h1>
+          <SearchSentence
+            values={form}
+            errors={fieldErrors}
+            errorsId="search-errors"
+            onChange={setForm}
+            onSubmit={handleSubmit}
+            onReset={handleReset}
+            onClear={clearFilter}
+          />
 
-      <div className="container search-panel">
-        <SearchForm values={form} errors={fieldErrors} onChange={setForm} onSubmit={handleSubmit} onReset={handleReset} />
-      </div>
+          {error?.kind === "validation" && (
+            <div className="alert alert--error" role="alert" id="search-errors">
+              <p>Please fix the following and search again:</p>
+              <ul>
+                {error.details.map((detail) => (
+                  <li key={`${detail.field}:${detail.message}`}>{detail.message}</li>
+                ))}
+              </ul>
+              {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
+            </div>
+          )}
 
-      <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
-        {error?.kind === "validation" && (
-          <div className="alert alert--error" role="alert">
-            <p>Please fix the following and search again:</p>
-            <ul>
-              {error.details.map((detail) => (
-                <li key={`${detail.field}:${detail.message}`}>{detail.message}</li>
-              ))}
-            </ul>
-            {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
-          </div>
-        )}
+          {error?.kind === "request" && (
+            <div className="alert alert--error" role="alert">
+              <p>{error.message}</p>
+              {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
+            </div>
+          )}
+        </section>
 
-        {error?.kind === "request" && (
-          <div className="alert alert--error" role="alert">
-            <p>{error.message}</p>
-            {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
-          </div>
-        )}
+        <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
+          {busy && <p className="status">Loading listings…</p>}
 
-        {busy && <p className="status">Loading listings…</p>}
+          {busy && !data && <ResultsSkeleton />}
 
-        {busy && !data && <ResultsSkeleton />}
-
-        {data && dataRequest && (
-          <>
-            <ResultsHeader result={data} request={dataRequest} pageSize={form.pageSize} onSearch={searchWith} onPageSizeChange={handlePageSizeChange}>
-              <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
-            </ResultsHeader>
-            {data.total === 0 ? (
-              <EmptyResults request={dataRequest} onSearch={searchWith} />
-            ) : data.items.length === 0 ? (
-              <div className="empty-state">
-                <p>This page is past the last page of results.</p>
-                <div className="empty-state__actions">
-                  <button type="button" className="button button--primary button--compact" onClick={() => handlePageChange(1)}>
-                    Go to page 1
-                  </button>
+          {data && dataRequest && (
+            <>
+              <ResultsHeader result={data} pageSize={form.pageSize} onPageSizeChange={handlePageSizeChange}>
+                <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
+              </ResultsHeader>
+              {data.total === 0 ? (
+                <EmptyResults request={dataRequest} onSearch={searchWith} />
+              ) : data.items.length === 0 ? (
+                <div className="empty-state">
+                  <h2>This page is past the last page of results.</h2>
+                  <div className="empty-state__actions">
+                    <button type="button" className="button button--outline" onClick={() => handlePageChange(1)}>
+                      Go to page 1
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              // Keyed by the search so each new set of results plays the fade-up once.
-              <ResultsGrid key={linkSearch} listings={data.items} linkSearch={linkSearch} busy={busy} />
-            )}
-            <p className="results__footnote">Recency is measured from {formatDate(data.referenceDate)} (today, UTC).</p>
-          </>
-        )}
-      </section>
-    </main>
+              ) : (
+                <ResultsIndex
+                  key={linkSearch}
+                  listings={data.items}
+                  firstRank={(data.page - 1) * data.pageSize + 1}
+                  referenceDate={data.referenceDate}
+                  targetBudget={targetBudget}
+                  linkSearch={linkSearch}
+                  busy={busy}
+                />
+              )}
+            </>
+          )}
+        </section>
+      </main>
+
+      <footer className="container site-footer">
+        <p>Listings from MLS_A and MLS_B{data && ` · fit measured from ${formatDate(data.referenceDate)} (today, UTC)`}</p>
+      </footer>
+    </>
   );
 }
 

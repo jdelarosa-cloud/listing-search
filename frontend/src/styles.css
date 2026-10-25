@@ -1,28 +1,23 @@
-/* Palette and type: see README "Design". Every colour below comes from these
-   variables; text pairs were chosen for at least 4.5:1 contrast. */
+/* Palette and type: see README "Design". Paper and ink, with a tomato signal
+   and a cobalt accent. --signal and --cobalt are for fills and large marks;
+   text uses their -ink variants. Every text pairing is >= 4.5:1. */
 :root {
-  --linen: #faf7f2;
-  --ink: #1e2a26;
-  --ink-muted: #55625d;
-  --forest: #1f4d3a;
-  --terracotta: #d9734a;
-  --sage: #dce6df;
+  --paper: #f2f2ee;
   --surface: #ffffff;
-  --field-border: #7d8a84;
-  --ribbon: #3a4a44;
-  --danger: #b3261e;
-  --danger-tint: #fbeae8;
-  --on-dark: var(--linen);
-  --on-dark-muted: var(--sage);
-  --header-rule: rgba(250, 247, 242, 0.14);
-  --shadow-card: 0 1px 2px rgba(30, 42, 38, 0.06), 0 8px 24px rgba(30, 42, 38, 0.08);
+  --ink: #14161a;
+  --ink-muted: #5a5c61;
+  --hairline: #d6d6cf;
+  --signal: #ff5a36;
+  --signal-ink: #c2330f;
+  --cobalt: #2d5bff;
+  --cobalt-ink: #2347e0;
 
-  --font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --font-body: "Nunito Sans", "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-serif: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Geist", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
-  --radius: 12px;
-  --radius-small: 8px;
-  --container: 1200px;
+  --radius: 6px;
+  --container: 1120px;
   --gutter: 1rem;
 
   color-scheme: light;
@@ -48,11 +43,11 @@
 
 body {
   margin: 0;
-  background: var(--linen);
+  background: var(--paper);
   color: var(--ink);
-  font-family: var(--font-body);
+  font-family: var(--font-sans);
   font-size: 1rem;
-  line-height: 1.55;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -66,23 +61,24 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-family: var(--font-display);
-  font-weight: 600;
-  line-height: 1.15;
-  color: var(--forest);
-  font-variation-settings: "SOFT" 50;
+  font-family: var(--font-serif);
+  /* Instrument Serif has a single weight; asking for more would be faux bold. */
+  font-weight: 400;
+  line-height: 1.1;
+  color: var(--ink);
 }
 
 a {
-  color: var(--forest);
+  color: var(--ink);
   text-underline-offset: 3px;
 }
 
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
-  outline: 3px solid var(--forest);
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -105,11 +101,10 @@ select:focus-visible {
   padding-inline: var(--gutter);
 }
 
-/* --- Header and hero ------------------------------------------------------ */
+/* --- Header and footer ---------------------------------------------------- */
 
 .site-header {
-  background: var(--forest);
-  border-bottom: 1px solid var(--header-rule);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .site-header__inner {
@@ -119,280 +114,285 @@ select:focus-visible {
 }
 
 .brand {
-  font-family: var(--font-display);
+  padding-block: 0.5rem;
   font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--on-dark);
-  text-decoration: none;
-  font-variation-settings: "SOFT" 50;
-}
-
-.brand:focus-visible {
-  outline-color: var(--on-dark);
-  outline-offset: 4px;
-  border-radius: 4px;
-}
-
-.hero {
-  background: var(--forest);
-  color: var(--on-dark);
-  /* The bottom padding is the room the search card overlaps into. */
-  padding: 2.5rem 0 6rem;
-}
-
-.hero__title {
-  max-width: 15ch;
-  color: var(--on-dark);
-  font-size: clamp(2.125rem, 7vw, 3.75rem);
   font-weight: 500;
-  letter-spacing: -0.015em;
-}
-
-.hero__subhead {
-  max-width: 36rem;
-  margin: 1rem 0 0;
-  color: var(--on-dark-muted);
-  font-size: 1.0625rem;
-}
-
-@media (min-width: 1024px) {
-  .hero {
-    padding: 4rem 0 7.5rem;
-  }
-
-  .hero__subhead {
-    font-size: 1.1875rem;
-  }
-}
-
-/* --- Search form ---------------------------------------------------------- */
-
-.search-panel {
-  position: relative;
-  margin-top: -4rem;
-}
-
-.search-form {
-  padding: 1.25rem;
-  background: var(--surface);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-
-.search-form__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-}
-
-@media (min-width: 640px) {
-  .search-form {
-    padding: 1.5rem;
-  }
-
-  .search-form__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.125rem 1.25rem;
-  }
-
-  /* Six inputs leave two cells free on the last row (a whole row at two columns). */
-  .search-form__actions {
-    grid-column: span 2;
-  }
-}
-
-@media (min-width: 1024px) {
-  .search-form {
-    padding: 1.75rem 2rem;
-  }
-
-  .search-form__grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  min-width: 0;
-}
-
-.field label,
-.page-size label {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.04em;
   color: var(--ink);
+  text-decoration: none;
 }
 
-.field input,
-.page-size select {
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.625rem 0.75rem;
-  font: inherit;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-small);
+.site-footer {
+  margin-top: 3rem;
+  padding-bottom: 2.5rem;
 }
 
-.field input::placeholder {
+.site-footer p {
+  margin: 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   color: var(--ink-muted);
 }
 
-.field input[aria-invalid="true"] {
-  border-color: var(--danger);
-  background: var(--danger-tint);
+/* --- The search sentence -------------------------------------------------- */
+
+.sentence-section {
+  padding-block: 2.5rem 1.5rem;
 }
 
-.field__error {
+@media (min-width: 1024px) {
+  .sentence-section {
+    padding-block: 4rem 2rem;
+  }
+}
+
+.kicker {
+  margin: 0 0 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.sentence {
   margin: 0;
-  font-size: 0.8125rem;
-  color: var(--danger);
+  font-family: var(--font-serif);
+  line-height: 1.4;
+  text-wrap: pretty;
 }
 
-.search-form__actions {
+.sentence--lead {
+  font-size: clamp(1.875rem, 1.2rem + 2.6vw, 2.75rem);
+}
+
+.sentence--minor {
+  margin-top: 0.5rem;
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.375rem);
+}
+
+.sentence--minor em {
+  color: var(--ink-muted);
+}
+
+/* Keeps "with any+ bedrooms." together when the sentence wraps. */
+.sentence__unit {
+  white-space: nowrap;
+}
+
+/* A blank and its × never part across a line break. */
+.blank {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.blank__field {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+/* Same font as the input, out of sight: its width is the text's width. */
+.blank__mirror,
+.blank__display {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: inherit;
+  font-style: italic;
+  line-height: inherit;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.blank__mirror {
+  visibility: hidden;
+}
+
+.blank__display {
+  color: var(--cobalt-ink);
+}
+
+.blank__input {
+  min-width: 1.5ch;
+  max-width: min(100%, 80vw);
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-style: italic;
+  line-height: inherit;
+  color: var(--cobalt-ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1.5px solid var(--cobalt-ink);
+  border-radius: 0;
+}
+
+.blank__input::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+.blank__input:placeholder-shown {
+  border-bottom-color: var(--ink-muted);
+}
+
+.blank__field--display .blank__input:not(:focus) {
+  color: transparent;
+}
+
+.blank__input:focus-visible {
+  outline-offset: 4px;
+}
+
+.blank[data-invalid="true"] .blank__field::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+  height: 4px;
+  /* A wavy underline in --signal-ink (#c2330f), drawn as an inline SVG tile. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='4' viewBox='0 0 8 4'%3E%3Cpath d='M0 3 L2 1 L6 3 L8 1' fill='none' stroke='%23c2330f' stroke-width='1.25'/%3E%3C/svg%3E") repeat-x left center;
+  pointer-events: none;
+}
+
+.blank[data-invalid="true"] .blank__input {
+  border-bottom-color: transparent;
+}
+
+.blank__clear {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: 0.3rem;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.blank__clear:hover {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.sentence-actions {
   display: flex;
-  align-items: flex-end;
-  gap: 0.75rem;
-}
-
-.search-form__actions .button {
-  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 1.75rem;
 }
 
 /* --- Buttons -------------------------------------------------------------- */
 
 .button {
   min-height: 2.75rem;
-  padding: 0.625rem 1.375rem;
+  padding: 0.5rem 1.375rem;
   font: inherit;
-  font-weight: 700;
-  border: 1px solid transparent;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--ink);
   border-radius: 999px;
   cursor: pointer;
 }
 
-.button--primary {
-  background: var(--forest);
-  color: var(--surface);
+.button--primary,
+.button--pill {
+  color: var(--paper);
+  background: var(--ink);
 }
 
-/* Ink, not white, on terracotta: white would be about 3.2:1. */
-.button--primary:hover {
-  background: var(--terracotta);
+.button--primary:hover,
+.button--pill:hover:not(:disabled) {
   color: var(--ink);
+  background: var(--signal);
 }
 
-.button--secondary {
-  background: var(--surface);
-  color: var(--forest);
-  border-color: var(--forest);
+.button--outline:hover {
+  color: var(--paper);
+  background: var(--ink);
 }
 
-.button--secondary:hover:not(:disabled) {
-  background: var(--sage);
-}
-
-.button--compact {
-  min-height: 2.5rem;
-  padding: 0.5rem 1.125rem;
+.button--pill {
+  min-height: 2.25rem;
+  padding: 0.25rem 1rem;
+  font-size: 0.9375rem;
 }
 
 .button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.4;
+}
+
+.text-button {
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* --- Results -------------------------------------------------------------- */
 
 .results-area {
-  padding-block: 2rem 4rem;
+  padding-block: 1rem 0;
 }
 
 .results-header {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
 }
 
-.results-header__summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 1rem;
+@media (min-width: 768px) {
+  .results-header {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
 }
 
 .results-header__title {
-  min-width: 0;
-  font-size: clamp(1.5rem, 4.5vw, 2rem);
+  font-family: var(--font-sans);
+  font-size: 1.25rem;
   font-weight: 500;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .results-header__range {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
+  margin: 0.125rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   color: var(--ink-muted);
-}
-
-.results-header__tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.25rem;
 }
 
 .results-header__controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem 1.25rem;
-  margin-left: auto;
-}
-
-.filter-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  max-width: 100%;
-  min-height: 2rem;
-  padding: 0.25rem 0.625rem 0.25rem 0.875rem;
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 700;
-  text-align: left;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-  background: var(--sage);
-  border: 0;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-/* Ink stays on terracotta, as on the badge: white would be about 3.2:1. */
-.filter-chip:hover,
-.filter-chip:focus-visible {
-  background: var(--terracotta);
-}
-
-.filter-chip__remove {
-  font-size: 1.125rem;
-  line-height: 1;
+  gap: 0.5rem 1rem;
 }
 
 .page-size {
@@ -402,13 +402,19 @@ select:focus-visible {
 }
 
 .page-size label {
+  font-size: 0.875rem;
   white-space: nowrap;
 }
 
 .page-size select {
-  width: auto;
-  min-height: 2.5rem;
-  padding: 0.375rem 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 999px;
 }
 
 .pagination {
@@ -416,62 +422,207 @@ select:focus-visible {
   gap: 0.5rem;
 }
 
-.results-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
+.status {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+/* --- The index: one home per row ----------------------------------------- */
+
+.index-list {
   margin: 0;
   padding: 0;
   list-style: none;
+  border-top: 1px solid var(--ink);
+}
+
+.index-list__item {
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* A newer search is loading; the rows on screen stay until it replaces them. */
+.index-list--busy {
+  opacity: 0.55;
+}
+
+.listing-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  grid-template-areas:
+    "media media"
+    "no main"
+    "no side";
+  column-gap: 0.75rem;
+  row-gap: 0.25rem;
+  padding: 1.25rem 0.75rem;
+  border-radius: var(--radius);
+}
+
+.listing-row:hover {
+  background: var(--surface);
 }
 
 @media (min-width: 640px) {
-  .results-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .listing-row {
+    grid-template-columns: 2.5rem 200px minmax(0, 1fr);
+    grid-template-areas:
+      "no media main"
+      "no media side";
+    grid-template-rows: auto 1fr;
+    column-gap: 1.25rem;
+    padding: 1.5rem 1rem;
   }
 }
 
-@media (min-width: 1024px) {
-  .results-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2rem;
+@media (min-width: 960px) {
+  .listing-row {
+    grid-template-columns: 2.75rem 200px minmax(0, 1fr) 14rem;
+    grid-template-areas: "no media main side";
+    grid-template-rows: auto;
+    column-gap: 1.5rem;
   }
 }
 
-/* A newer search is loading; the cards on screen stay until it replaces them. */
-.results-grid--busy {
-  opacity: 0.6;
+.listing-row__no {
+  grid-area: no;
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  line-height: 1.1;
 }
 
-.results-grid__item {
-  animation: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
-  animation-delay: calc(var(--stagger, 0) * 70ms);
+.listing-row__media {
+  grid-area: media;
+  position: relative;
+  z-index: 1;
+  aspect-ratio: 4 / 3;
+  margin-bottom: 0.75rem;
+  overflow: hidden;
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
 }
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
+@media (min-width: 640px) {
+  .listing-row__media {
+    margin-bottom: 0;
   }
-  to {
-    opacity: 1;
-    transform: none;
+}
+
+.listing-row__main {
+  grid-area: main;
+  min-width: 0;
+}
+
+.listing-row__side {
+  grid-area: side;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .listing-row__side {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 0.5rem;
   }
 }
 
-.status {
-  margin: 0 0 1rem;
+/* Stretched link: its ::after covers the whole row, so a click anywhere opens the listing. */
+.listing-row__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.listing-row__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.listing-row__link:focus-visible {
+  outline: none;
+}
+
+.listing-row:has(.listing-row__link:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.listing-row__address {
+  font-size: 1.5rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.listing-row__place {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
   color: var(--ink-muted);
+}
+
+.listing-row__facts {
+  margin: 0.75rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.listing-row__price {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+@media (min-width: 960px) {
+  .listing-row__price,
+  .listing-row__reason {
+    flex-basis: auto;
+  }
+}
+
+.listing-row__reason {
+  flex-basis: 100%;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.listing-row__reason--over {
+  color: var(--signal-ink);
+}
+
+.listing-row__reason--under {
+  color: var(--cobalt-ink);
+}
+
+.listing-row__reason--exact,
+.listing-row__reason--none {
+  color: var(--ink);
+}
+
+/* On rows, lift the badge above the stretched link so its tooltip can be hovered (a click on it does not open the listing). */
+.listing-row .fit-badge {
+  position: relative;
+  z-index: 1;
 }
 
 /* --- Loading placeholders ------------------------------------------------- */
 
-/* Sage with a soft light band sweeping left to right. The band is a blurred
-   flat colour rather than a gradient, to stay inside the palette. */
+/* Hairline with a flat paper-coloured band sweeping left to right; the band is
+   a blurred flat colour rather than a gradient, to stay inside the palette. */
 .shimmer {
   position: relative;
   overflow: hidden;
-  background: var(--sage);
+  background: var(--hairline);
 }
 
 .shimmer::before {
@@ -482,8 +633,8 @@ select:focus-visible {
   bottom: -1.5rem;
   left: 0;
   width: 35%;
-  background: var(--surface);
-  opacity: 0.55;
+  background: var(--paper);
+  opacity: 0.7;
   filter: blur(14px);
   transform: translateX(-150%);
   animation: shimmer 1.8s ease-in-out infinite;
@@ -495,172 +646,96 @@ select:focus-visible {
   }
 }
 
-.skeleton-card {
-  overflow: hidden;
-  background: var(--surface);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+.skeleton-row {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  grid-template-areas:
+    "photo photo"
+    "no main"
+    "no side";
+  gap: 0.5rem 0.75rem;
+  padding: 1.25rem 0.75rem;
+  border-bottom: 1px solid var(--hairline);
 }
 
-.skeleton-card__photo {
+@media (min-width: 640px) {
+  .skeleton-row {
+    grid-template-columns: 2.5rem 200px minmax(0, 1fr);
+    grid-template-areas:
+      "no photo main"
+      "no photo side";
+    column-gap: 1.25rem;
+    padding: 1.5rem 1rem;
+  }
+}
+
+@media (min-width: 960px) {
+  .skeleton-row {
+    grid-template-columns: 2.75rem 200px minmax(0, 1fr) 14rem;
+    grid-template-areas: "no photo main side";
+    column-gap: 1.5rem;
+  }
+}
+
+.skeleton-row__no {
+  grid-area: no;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 4px;
+}
+
+.skeleton-row__photo {
+  grid-area: photo;
   aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
 }
 
-/* Sized so the real card that replaces it is about the same height. */
-.skeleton-card__body {
+.skeleton-row__main,
+.skeleton-row__side {
   display: flex;
   flex-direction: column;
-  gap: 0.875rem;
-  padding: 1.125rem 1.125rem 2.75rem;
+  gap: 0.75rem;
 }
 
-.skeleton-card__bar {
+.skeleton-row__main {
+  grid-area: main;
+}
+
+.skeleton-row__side {
+  grid-area: side;
+}
+
+.skeleton-row__bar {
   display: block;
   border-radius: 999px;
 }
 
-.skeleton-card__bar--price {
+.skeleton-row__bar--address {
+  width: 60%;
+  height: 1.5rem;
+}
+
+.skeleton-row__bar--place {
+  width: 40%;
+  height: 0.875rem;
+}
+
+.skeleton-row__bar--facts {
+  width: 75%;
+  height: 0.875rem;
+}
+
+.skeleton-row__bar--price {
   width: 45%;
-  height: 1.75rem;
+  height: 1.25rem;
 }
 
-.skeleton-card__bar--facts {
-  width: 70%;
-  height: 0.9375rem;
+.skeleton-row__bar--fit {
+  width: 6rem;
+  height: 0.875rem;
 }
 
-.skeleton-card__bar--address {
-  width: 55%;
-  height: 1rem;
-}
-
-.results__footnote {
-  margin: 2.5rem 0 0;
-  font-size: 0.8125rem;
-  color: var(--ink-muted);
-}
-
-/* --- Listing card --------------------------------------------------------- */
-
-.listing-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  color: inherit;
-  text-decoration: none;
-  background: var(--surface);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-
-/* Stretched link: the address link's ::after covers the whole card, so a click anywhere opens the listing. */
-.listing-card__link {
-  color: inherit;
-  text-decoration: none;
-}
-
-.listing-card__link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.listing-card__link:focus-visible {
-  outline: none;
-}
-
-.listing-card:has(.listing-card__link:focus-visible) {
-  outline: 3px solid var(--forest);
-  outline-offset: 3px;
-}
-
-.listing-card__media {
-  position: relative;
-  z-index: 1;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  background: var(--sage);
-}
-
-.listing-card:hover .listing-card__media .photo {
-  transform: scale(1.04);
-}
-
-.listing-card__body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  padding: 1rem 1.125rem 1.25rem;
-}
-
-.listing-card__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.listing-card__price {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--forest);
-  font-variation-settings: "SOFT" 50;
-}
-
-/*
- * Wrap-safe dividers: every item draws a 1px line centred in the gap to its
- * left, so an item that starts a wrapped line puts its line outside the row,
- * where overflow: hidden clips it. When nothing wraps this looks exactly like
- * "margin 0.625rem + 1px border + padding 0.625rem" between the items.
- */
-.listing-card__facts {
-  --facts-gap: 0.625rem;
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: calc(var(--facts-gap) * 2 + 1px);
-  row-gap: 0.25rem;
-  overflow: hidden;
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.listing-card__facts span {
-  position: relative;
-}
-
-.listing-card__facts span::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(-1 * (var(--facts-gap) + 1px));
-  width: 1px;
-  background: var(--sage);
-}
-
-.listing-card__address {
-  margin-top: 0.375rem;
-  font-family: var(--font-body);
-  font-size: 1rem;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--ink);
-  font-variation-settings: normal;
-}
-
-.listing-card__place {
-  margin: 0;
-  font-size: 0.9375rem;
-  color: var(--ink-muted);
-}
-
-/* --- Card carousel -------------------------------------------------------- */
+/* --- Row carousel --------------------------------------------------------- */
 
 .card-carousel {
   touch-action: pan-y;
@@ -682,11 +757,10 @@ select:focus-visible {
   width: 32px;
   height: 32px;
   padding: 0;
-  color: var(--forest);
-  background: var(--surface);
-  border: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--ink);
   border-radius: 50%;
-  box-shadow: var(--shadow-card);
   cursor: pointer;
   opacity: 0;
   transform: translateY(-50%);
@@ -701,14 +775,16 @@ select:focus-visible {
   right: 0.5rem;
 }
 
-.listing-card:hover .card-carousel__btn,
-.listing-card:focus-within .card-carousel__btn {
+.listing-row:hover .card-carousel__btn,
+.listing-row:focus-within .card-carousel__btn {
   opacity: 1;
 }
 
-.card-carousel__btn:focus-visible {
-  outline: 3px solid var(--forest);
-  outline-offset: 2px;
+/* The ring sits inside the button: outside, it would land on the photo. */
+.card-carousel__btn:focus-visible,
+.carousel__arrow:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
 }
 
 @media (hover: none) {
@@ -721,7 +797,7 @@ select:focus-visible {
 
 .card-carousel__dots {
   position: absolute;
-  bottom: 0.625rem;
+  bottom: 0.5rem;
   left: 50%;
   display: flex;
   gap: 5px;
@@ -730,27 +806,25 @@ select:focus-visible {
 }
 
 .card-carousel__dot {
-  width: 6px;
-  height: 6px;
-  background: var(--surface);
+  width: 7px;
+  height: 7px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
   border-radius: 50%;
-  opacity: 0.55;
-  transition: opacity 0.2s ease;
 }
 
 .card-carousel__dot--current {
-  opacity: 1;
+  background: var(--ink);
+  outline: 1px solid var(--paper);
 }
 
-/* --- Photos, badges, chips ------------------------------------------------ */
+/* --- Photos, fit, pills --------------------------------------------------- */
 
 .photo {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition:
-    opacity 0.2s ease,
-    transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transition: opacity 0.2s ease;
 }
 
 .photo-frame {
@@ -771,155 +845,122 @@ select:focus-visible {
 .photo--fallback {
   display: grid;
   place-items: center;
-  background: var(--sage);
-  color: var(--forest);
-  font-family: var(--font-display);
+  background: var(--hairline);
+  color: var(--ink);
+  font-family: var(--font-serif);
   font-size: 2.5rem;
-  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
 .status-ribbon {
   position: absolute;
-  top: 0.75rem;
-  left: 0.75rem;
-  padding: 0.25rem 0.625rem;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.0625rem 0.625rem;
   font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--on-dark);
-  background: var(--ribbon);
-  border-radius: 4px;
-}
-
-.status-chip {
-  flex-shrink: 0;
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--forest);
-  background: var(--sage);
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--ink);
   border-radius: 999px;
 }
 
-/* On cards, lift the badge above the stretched link so its score tooltip can be hovered (a click on it does not open the listing). */
-.listing-card .match-badge {
-  position: relative;
-  z-index: 1;
-}
-
-.match-badge {
+.fit-badge {
   display: inline-flex;
   flex-direction: column;
   gap: 0.25rem;
   flex-shrink: 0;
+  width: 6.5rem;
 }
 
-/* Ink on terracotta is 4.6:1; white would fail. */
-.match-badge__value {
-  padding: 0.1875rem 0.625rem;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  text-align: center;
+.fit-badge__value {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 500;
   white-space: nowrap;
-  color: var(--ink);
-  background: var(--terracotta);
-  border-radius: 999px;
 }
 
-.match-badge--large .match-badge__value {
-  padding: 0.375rem 0.875rem;
-  font-family: var(--font-display);
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.2;
-  font-variation-settings: "SOFT" 50;
+.fit-badge--large {
+  width: 100%;
+}
+
+.fit-badge--large .fit-badge__value {
+  font-size: 2rem;
+  line-height: 1.1;
 }
 
 .score-bar {
   display: block;
   height: 4px;
   overflow: hidden;
-  background: var(--sage);
+  background: var(--ink);
   border-radius: 999px;
+}
+
+.fit-badge--large .score-bar {
+  height: 6px;
 }
 
 .score-bar__fill {
   display: block;
   height: 100%;
-  background: var(--terracotta);
+  background: var(--signal);
   border-radius: inherit;
 }
 
 /* --- Alerts and empty states ---------------------------------------------- */
 
 .alert {
-  margin-bottom: 1.5rem;
-  padding: 1rem 1.25rem;
-  border-radius: var(--radius-small);
+  margin-top: 1.5rem;
+  padding: 0.875rem 1.125rem;
+  background: var(--surface);
+  border: 1px solid var(--signal-ink);
+  border-radius: var(--radius);
 }
 
-.alert--error {
-  color: var(--ink);
-  background: var(--danger-tint);
-  border: 1px solid var(--danger);
-}
-
-.alert--error > p:first-child {
+.alert > p:first-child {
   margin: 0;
-  font-weight: 700;
-  color: var(--danger);
+  font-weight: 500;
+  color: var(--signal-ink);
 }
 
 .alert ul {
-  margin: 0.5rem 0 0;
+  margin: 0.375rem 0 0;
   padding-left: 1.25rem;
 }
 
 .alert__note {
-  margin: 0.75rem 0 0;
-  font-style: italic;
+  margin: 0.625rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
   color: var(--ink-muted);
 }
 
 .empty-state {
-  padding: 2.5rem 1.5rem;
-  text-align: center;
-  background: var(--surface);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+  padding: 2rem 0 1rem;
 }
 
-.empty-state h1 {
-  font-size: 1.75rem;
-}
-
+.empty-state h1,
 .empty-state h2 {
-  font-size: 1.5rem;
+  font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.25rem);
 }
 
 .empty-state p {
-  margin: 0.75rem 0 0;
+  margin: 0.5rem 0 0;
   color: var(--ink-muted);
-}
-
-.empty-state > p:first-child {
-  margin-top: 0;
 }
 
 .empty-state__actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: 0.75rem;
-  margin-top: 1.5rem;
+  margin-top: 1.25rem;
 }
 
 /* --- Detail page ---------------------------------------------------------- */
 
 .detail-page {
-  padding-block: 1.25rem 4rem;
+  padding-block: 1.25rem 2rem;
 }
 
 .back-link {
@@ -928,7 +969,7 @@ select:focus-visible {
   gap: 0.5rem;
   margin-bottom: 1.25rem;
   padding: 0.375rem 0;
-  font-weight: 700;
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -936,24 +977,16 @@ select:focus-visible {
   text-decoration: underline;
 }
 
-.back-link:focus-visible {
-  border-radius: 4px;
-}
-
 .carousel {
   border-radius: var(--radius);
-}
-
-.carousel:focus-visible {
-  outline: 3px solid var(--forest);
-  outline-offset: 3px;
 }
 
 .carousel__stage {
   position: relative;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  background: var(--sage);
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
   touch-action: pan-y;
 }
@@ -989,11 +1022,12 @@ select:focus-visible {
 .carousel__counter {
   position: absolute;
   bottom: 0.75rem;
-  padding: 0.25rem 0.625rem;
+  padding: 0.125rem 0.625rem;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  font-weight: 700;
   color: var(--ink);
-  background: var(--sage);
+  background: var(--paper);
+  border: 1px solid var(--ink);
   border-radius: 999px;
 }
 
@@ -1014,13 +1048,17 @@ select:focus-visible {
   width: 44px;
   height: 44px;
   padding: 0;
-  color: var(--forest);
-  background: var(--surface);
-  border: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--ink);
   border-radius: 50%;
-  box-shadow: var(--shadow-card);
   cursor: pointer;
   transform: translateY(-50%);
+}
+
+.carousel__arrow:hover {
+  color: var(--paper);
+  background: var(--ink);
 }
 
 .carousel__arrow--prev {
@@ -1031,18 +1069,12 @@ select:focus-visible {
   right: 0.75rem;
 }
 
-.carousel__arrow:focus-visible,
-.carousel__thumb:focus-visible {
-  outline: 3px solid var(--forest);
-  outline-offset: 2px;
-}
-
 .carousel__thumbs {
   position: relative;
   display: flex;
   gap: 0.5rem;
   margin-top: 0.75rem;
-  /* Room for the widest ring a thumbnail draws (3 px focus outline + 2 px offset), so the
+  /* Room for the widest ring a thumbnail draws (2 px focus outline + 2 px offset), so the
      strip's overflow clipping never cuts into it. */
   padding: 5px;
   overflow-x: auto;
@@ -1054,9 +1086,9 @@ select:focus-visible {
   aspect-ratio: 4 / 3;
   padding: 0;
   overflow: hidden;
-  background: var(--sage);
-  border: 0;
-  border-radius: var(--radius-small);
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
   cursor: pointer;
 }
 
@@ -1067,13 +1099,18 @@ select:focus-visible {
   object-fit: cover;
 }
 
+.carousel__thumb:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .carousel__thumb[aria-current="true"] {
-  outline: 2px solid var(--forest);
+  outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
 
 .carousel__thumb[aria-current="true"]:focus-visible {
-  outline-width: 3px;
+  outline-offset: 2px;
 }
 
 .detail__layout {
@@ -1091,49 +1128,39 @@ select:focus-visible {
   }
 }
 
-.detail__header {
-  display: flex;
-  flex-direction: column;
-}
-
-/* Shown above the address but after it in the DOM, so the h1 comes first for screen readers. */
-.detail__price {
-  order: -1;
-  margin: 0 0 0.375rem;
-  font-family: var(--font-display);
-  font-size: clamp(2rem, 6vw, 2.75rem);
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--forest);
-  font-variation-settings: "SOFT" 50;
-}
-
 .detail__address {
-  font-size: clamp(1.5rem, 4.5vw, 2rem);
-  font-weight: 500;
-  color: var(--ink);
+  font-size: clamp(2.25rem, 1.4rem + 3.4vw, 3.5rem);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
 }
 
 .detail__place {
-  margin: 0.375rem 0 0;
+  margin: 0.5rem 0 0;
   font-size: 1.0625rem;
   color: var(--ink-muted);
+}
+
+.detail__price {
+  margin: 0.75rem 0 0;
+  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+  font-weight: 500;
+  line-height: 1.1;
 }
 
 .facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  /* The 1px gaps over a sage background draw the dividers. */
+  /* The 1px gaps over a hairline background draw the dividers. */
   gap: 1px;
   margin: 1.75rem 0 0;
   overflow: hidden;
-  background: var(--sage);
-  border: 1px solid var(--sage);
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
 }
 
 /* With seven tiles the last one is alone on its row: let it fill the row
-   instead of leaving empty sage cells beside it. */
+   instead of leaving empty hairline cells beside it. */
 .facts__item:last-child:nth-child(2n + 1) {
   grid-column: 1 / -1;
 }
@@ -1157,13 +1184,13 @@ select:focus-visible {
   flex-direction: column;
   gap: 0.125rem;
   min-width: 0;
-  padding: 0.875rem 1rem;
+  padding: 0.75rem 1rem;
   background: var(--surface);
 }
 
 .facts dt {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-muted);
@@ -1171,7 +1198,9 @@ select:focus-visible {
 
 .facts dd {
   margin: 0;
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -1181,7 +1210,7 @@ select:focus-visible {
 
 .detail__section h2 {
   margin-bottom: 0.625rem;
-  font-size: 1.375rem;
+  font-size: 1.75rem;
 }
 
 .detail__description {
@@ -1199,9 +1228,9 @@ select:focus-visible {
   width: 100%;
   aspect-ratio: 4 / 3;
   overflow: hidden;
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  background: var(--sage);
 }
 
 @media (min-width: 640px) {
@@ -1231,26 +1260,28 @@ select:focus-visible {
   flex-wrap: wrap;
   gap: 0.5rem 1.25rem;
   margin-top: 0.75rem;
-}
-
-.location-map__coords {
-  color: var(--ink-muted);
   font-size: 0.875rem;
 }
 
+.location-map__coords {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
 .location-map__caption a {
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .why {
   padding: 1.5rem;
   background: var(--surface);
+  border: 1px solid var(--ink);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
 }
 
 .why h2 {
-  font-size: 1.375rem;
+  font-size: 1.75rem;
 }
 
 .why__total {
@@ -1260,7 +1291,7 @@ select:focus-visible {
 .why__component {
   margin-top: 1.125rem;
   padding-top: 1.125rem;
-  border-top: 1px solid var(--sage);
+  border-top: 1px solid var(--hairline);
 }
 
 .why__component h3 {
@@ -1268,16 +1299,14 @@ select:focus-visible {
   align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
-  font-family: var(--font-body);
+  font-family: var(--font-sans);
   font-size: 1rem;
-  font-weight: 700;
-  color: var(--ink);
-  font-variation-settings: normal;
+  font-weight: 500;
 }
 
 .why__score {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--forest);
 }
 
 .why__bar {
@@ -1291,33 +1320,22 @@ select:focus-visible {
 .why__note {
   margin: 1.25rem 0 0;
   padding-top: 1rem;
-  font-size: 0.875rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
   color: var(--ink-muted);
-  border-top: 1px solid var(--sage);
+  border-top: 1px solid var(--hairline);
 }
 
 /* --- Motion preferences --------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .results-grid__item {
-    animation: none;
-  }
-
   .shimmer::before {
     animation: none;
   }
 
   .photo,
-  .location-map__frame iframe {
-    transition: none;
-  }
-
-  .listing-card:hover .listing-card__media .photo {
-    transform: none;
-  }
-
+  .location-map__frame iframe,
   .carousel__track,
-  .card-carousel__dot,
   .card-carousel__btn {
     transition: none;
   }
