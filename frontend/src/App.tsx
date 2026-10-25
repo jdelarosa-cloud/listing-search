@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
 import type { SearchFormValues, SearchRequest, SortOption } from "./api/types";
@@ -269,6 +269,11 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
   // only once its own request has failed, and says how many homes that is; while it loads, the plot is empty.
   const listPage = view !== "list" || !data ? null : dataIsField && listRequest ? listPageFromField(data, listRequest) : data;
   const fieldPlotsListPage = view === "field" && data !== null && !dataIsField && !busy && targetBudget !== null;
+  // A new array only when the response on screen changes, so the Field is not handed fresh listings every render.
+  const fieldListings = useMemo(
+    () => (data === null ? [] : dataIsField ? data.items : fieldPlotsListPage ? orderListings(data.items, DEFAULT_SORT) : []),
+    [data, dataIsField, fieldPlotsListPage],
+  );
   const resultShape: ResultShape =
     view === "list" ? (listPage ? "view" : "other") : dataIsField ? "view" : fieldPlotsListPage ? "previous" : "other";
   // The alert's note promises results below; on the one path with none to show, it is left out.
@@ -337,7 +342,7 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
                 <EmptyResults request={dataRequest} onSearch={searchWith} />
               ) : view === "field" ? (
                 <FitField
-                  listings={dataIsField ? data.items : fieldPlotsListPage ? orderListings(data.items, DEFAULT_SORT) : []}
+                  listings={fieldListings}
                   total={data.total}
                   firstRank={fieldPlotsListPage ? (data.page - 1) * data.pageSize + 1 : null}
                   previousRanked={data.sort === DEFAULT_SORT}
@@ -352,10 +357,15 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
                 // The page lies past the homes the Field response holds, so there is nothing exact to show.
                 !busy && (
                   <div className="empty-state">
-                    <h2>Page {listRequest?.page} could not be loaded.</h2>
+                    {/* From page 2 on, page 1 is the way back; on page 1 the only remedy is asking again. */}
+                    <h2>
+                      {listRequest && listRequest.page > 1
+                        ? `Page ${listRequest.page} could not be loaded.`
+                        : "These homes could not be loaded in this order."}
+                    </h2>
                     <div className="empty-state__actions">
                       <button type="button" className="button button--outline" onClick={() => handlePageChange(1)}>
-                        Go to page 1
+                        {listRequest && listRequest.page > 1 ? "Go to page 1" : "Try again"}
                       </button>
                     </div>
                   </div>

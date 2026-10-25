@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (309 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`), the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
+Frontend (310 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`), the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -212,9 +212,9 @@ fit order, i.e. the score rounded to 9 places (descending), newer first, source,
   "error": "validation_error",
   "message": "One or more query parameters are invalid.",
   "details": [
-    { "field": "minPrice", "message": "minPrice (500,000) must not be greater than maxPrice (100,000)" },
+    { "field": "sort", "message": "sort must be one of: fit, price_asc, price_desc, newest, size_desc, price_per_sqft_asc" },
     { "field": "pageSize", "message": "pageSize must be 1 or greater" },
-    { "field": "sort", "message": "sort must be one of: fit, price_asc, price_desc, newest, size_desc, price_per_sqft_asc" }
+    { "field": "minPrice", "message": "minPrice (500,000) must not be greater than maxPrice (100,000)" }
   ]
 }
 ```

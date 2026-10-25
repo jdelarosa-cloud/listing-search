@@ -3018,7 +3018,43 @@ describe("App sort", () => {
     await user.click(screen.getByRole("button", { name: "List" }));
     await act(async () => gate.resolve());
 
-    expect(await screen.findByRole("heading", { name: "Page 1 could not be loaded." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "These homes could not be loaded in this order." })).toBeInTheDocument();
+    // On page 1 there is no earlier page to fall back to: the remedy is asking again.
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go to page 1" })).not.toBeInTheDocument();
+  });
+
+  it("Clear resets the sort to best fit; Search, a sentence × and the empty-state buttons keep it", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      url.includes("city=Nowhere") ? Promise.resolve(ok(page([], { total: 0, totalPages: 0, pageSize: 12, sort: "price_asc" }))) : pricedApi(url),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Nowhere&sort=price_asc");
+
+    // An empty-state action is a re-filter: it drops the city and keeps the order.
+    await user.click(await screen.findByRole("button", { name: "Clear city" }));
+    await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1&sort=price_asc");
+    expect(currentLocation()).toBe("/?sort=price_asc");
+
+    // Search keeps it.
+    await user.type(screen.getByLabelText("City"), "Springfield");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&sort=price_asc"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=12&page=1&sort=price_asc");
+
+    // A sentence × keeps it.
+    await user.click(await screen.findByRole("button", { name: "Remove filter: Springfield" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?sort=price_asc"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1&sort=price_asc");
+
+    // Clear starts over, like it does for Per page: no filters, best fit.
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(currentLocation()).toBe("/"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1");
+    await waitFor(() => expect(screen.getByLabelText("Sort")).toHaveValue("fit"));
   });
 
   it("opening a home and coming back keeps the sort", async () => {

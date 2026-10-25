@@ -39,6 +39,7 @@ tie-breakers. The reported relevanceScore itself is never rounded.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from fractions import Fraction
@@ -102,7 +103,7 @@ def rank(items: list[ScoredListing]) -> list[ScoredListing]:
     return sorted(items, key=rank_key)
 
 
-def _sort_key(sort: str):
+def _sort_key(sort: str) -> Callable[[ScoredListing], tuple[object, ...]]:
     if sort == "price_asc":
         return lambda item: (item.listing.price,)
     if sort == "price_desc":
