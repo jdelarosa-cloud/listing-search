@@ -215,6 +215,10 @@ select:focus-visible,
 }
 
 .blank__display {
+  /* Bounded by the field, so an overlong amount is clipped instead of drawing
+     over its own ×. */
+  right: 0;
+  overflow: hidden;
   color: var(--cobalt-ink);
 }
 
@@ -249,17 +253,15 @@ select:focus-visible,
   color: transparent;
 }
 
+/* A blank sits inside running text, so a ring around it would cut into the
+   words and the × beside it. Its focus is drawn inside its own box instead: a
+   white highlight and a heavy ink underline (an inset shadow plus the border's
+   colour, so nothing moves on focus and the × stays where the pointer is). */
 .blank__input:focus-visible {
-  outline-offset: 4px;
-}
-
-/* Line 2 sits in running small text: a tighter ring, and room beside it. */
-.sentence--minor .blank__input:focus-visible {
-  outline-offset: 2px;
-}
-
-.sentence--minor .blank {
-  margin-left: 4px;
+  outline: none;
+  background: var(--surface);
+  border-bottom-color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--ink);
 }
 
 .blank[data-invalid="true"] .blank__field::after {
@@ -283,7 +285,9 @@ select:focus-visible,
   place-items: center;
   width: 1.5rem;
   height: 1.5rem;
-  margin-left: 0.3rem;
+  /* Clears the blank's 3 px caret slack (its negative right margin) with room
+     to spare for the ×'s own focus ring. */
+  margin-left: 0.5rem;
   padding: 0;
   font-family: var(--font-sans);
   font-size: 1.125rem;

@@ -30,14 +30,23 @@ interface AutoSizeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
   display?: string;
 }
 
-/** Room for the blank inside its sentence: the sentence's width less the × and its gap. */
+/**
+ * Room for the blank inside its sentence: the sentence's width less the × and
+ * its gap, and less the rest of any no-wrap phrase the blank sits in ("with …+
+ * bedrooms."), since that text cannot move to the next line without it.
+ */
 function availableWidth(mirror: HTMLElement): number | null {
   const sentence = mirror.closest(".sentence");
   if (!sentence || sentence.clientWidth <= 0) return null;
-  const clear = mirror.closest(".blank")?.querySelector(".blank__clear");
+  const blank = mirror.closest(".blank");
+  const clear = blank?.querySelector(".blank__clear");
   let reserved = 0;
   if (clear) {
     reserved = clear.getBoundingClientRect().width + (parseFloat(getComputedStyle(clear).marginLeft) || 0);
+  }
+  const unit = mirror.closest(".sentence__unit");
+  if (unit && blank) {
+    reserved += Math.max(0, unit.getBoundingClientRect().width - blank.getBoundingClientRect().width);
   }
   return sentence.clientWidth - reserved - RING_ROOM_PX;
 }

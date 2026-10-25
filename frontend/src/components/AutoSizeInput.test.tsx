@@ -130,6 +130,37 @@ describe("AutoSizeInput", () => {
     // 200 sentence - 0 (the stubbed × is 0 wide) - 4 ring room.
     expect(input).toHaveStyle({ width: "196px" });
   });
+
+  it("also sets aside the rest of a no-wrap phrase the blank sits in", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      let width = 0;
+      if (this.classList.contains("blank__mirror")) width = (this.textContent ?? "").length * 10;
+      else if (this.classList.contains("sentence__unit")) width = 300;
+      else if (this.classList.contains("blank")) width = 100;
+      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("sentence") ? 400 : 0;
+    });
+    const user = userEvent.setup();
+    render(
+      <p className="sentence">
+        <span className="sentence__unit">
+          with{" "}
+          <span className="blank">
+            <Harness />
+          </span>
+          + bedrooms.
+        </span>
+      </p>,
+    );
+    const input = screen.getByLabelText("City");
+
+    await user.type(input, "x".repeat(50));
+
+    // 400 sentence - (300 phrase - 100 blank) rest of the phrase - 4 ring room.
+    expect(input).toHaveStyle({ width: "196px" });
+  });
 });
 
 describe("clampBlankWidth", () => {
