@@ -488,8 +488,7 @@ effects.
   (always visible on touch screens), seven dots and swipe. The card is an `<article>` whose
   address link is stretched over the card body and an empty, non-focusable link overlays
   the photo (so middle-click, the context menu and the URL preview work there too), and no
-  button sits inside an `<a>`. The slide animation
-  is off under `prefers-reduced-motion`.
+  button sits inside an `<a>`. The slide animation is off under `prefers-reduced-motion`.
 - **Motion**: one staggered fade-up of the cards per result load and a gentle photo zoom on
   card hover, both CSS only and both switched off under `prefers-reduced-motion`.
 - **Match score**: the badge reads "85% match", a whole percent, over a 4 px sage track with

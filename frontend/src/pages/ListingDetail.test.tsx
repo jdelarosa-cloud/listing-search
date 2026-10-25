@@ -443,7 +443,7 @@ describe("ListingDetail carousel, facts and score display", () => {
     await prev(); // thumb 3 is still fully visible: unchanged (then thumb 2 too)
     expect(strip.scrollLeft).toBe(154);
     await prev();
-    await prev(); // thumb 1 left edge 103 - 4 = 99 < 158: scroll to 99 (not 115, the inset-polluted value)
+    await prev(); // thumb 1 left edge 103 - 4 = 99 < 154: scroll to 99 (not 115, the inset-polluted value)
     expect(strip.scrollLeft).toBe(99);
     await user.click(screen.getByRole("button", { name: "Show photo 7: Backyard" }));
     expect(strip.scrollLeft).toBe(354); // thumb 6 right edge 697 - 343 (within the 360 max)
