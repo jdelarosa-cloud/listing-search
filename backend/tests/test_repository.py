@@ -8,6 +8,7 @@ import pytest
 
 from app.models import Photo
 from app.repository import (
+    DEFAULT_DATA_PATH,
     DuplicateListingError,
     InvalidListingIdentityError,
     OrphanPhotoEntryError,
@@ -131,13 +132,17 @@ def test_index_listings_rejects_a_repeated_identity():
         index_listings([first, listing_from_dict({**RECORD, "address": "elsewhere"})])
 
 
-def test_sample_manifest_gives_every_listing_an_exterior_and_an_interior(sample_listings):
+def test_sample_manifest_gives_every_listing_seven_photos_starting_with_the_exterior(sample_listings):
     for listing in sample_listings:
-        stem = f"{listing.source}-{listing.id}"
-        assert listing.photos == (
-            Photo(file=f"{stem}-exterior.jpg", caption="Exterior"),
-            Photo(file=f"{stem}-interior.jpg", caption="Interior"),
-        )
+        assert len(listing.photos) == 7
+        assert listing.photos[0] == Photo(file=f"{listing.source}-{listing.id}-exterior.jpg", caption="Exterior")
+
+
+def test_every_file_named_in_the_sample_manifest_exists_in_data_photos(sample_listings):
+    photo_dir = DEFAULT_DATA_PATH.parent / "photos"
+    missing = [photo.file for listing in sample_listings for photo in listing.photos if not (photo_dir / photo.file).is_file()]
+
+    assert missing == []
 
 
 def test_manifest_photos_are_attached_by_source_and_id(tmp_path: Path):

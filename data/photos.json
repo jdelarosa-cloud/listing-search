@@ -5,8 +5,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A1-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A1-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A1-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A1-bedroom.jpg",
+      "caption": "Bedroom"
+    },
+    {
+      "file": "MLS_A-A1-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A1-balcony.jpg",
+      "caption": "Balcony"
+    },
+    {
+      "file": "MLS_A-A1-neighborhood.jpg",
+      "caption": "Neighborhood"
     }
   ],
   "MLS_B:B7": [
@@ -15,8 +35,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_B-B7-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_B-B7-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_B-B7-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_B-B7-bedroom.jpg",
+      "caption": "Bedroom"
+    },
+    {
+      "file": "MLS_B-B7-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_B-B7-balcony.jpg",
+      "caption": "Balcony"
+    },
+    {
+      "file": "MLS_B-B7-neighborhood.jpg",
+      "caption": "Neighborhood"
     }
   ],
   "MLS_A:A2": [
@@ -25,8 +65,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A2-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A2-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A2-dining-room.jpg",
+      "caption": "Dining room"
+    },
+    {
+      "file": "MLS_A-A2-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A2-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_A-A2-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A2-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_B:B8": [
@@ -35,8 +95,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_B-B8-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_B-B8-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_B-B8-dining-room.jpg",
+      "caption": "Dining room"
+    },
+    {
+      "file": "MLS_B-B8-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_B-B8-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_B-B8-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_B-B8-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_A:A3": [
@@ -45,8 +125,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A3-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A3-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A3-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A3-bedroom.jpg",
+      "caption": "Bedroom"
+    },
+    {
+      "file": "MLS_A-A3-second-bedroom.jpg",
+      "caption": "Second bedroom"
+    },
+    {
+      "file": "MLS_A-A3-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A3-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_B:B9": [
@@ -55,8 +155,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_B-B9-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_B-B9-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_B-B9-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_B-B9-bedroom.jpg",
+      "caption": "Bedroom"
+    },
+    {
+      "file": "MLS_B-B9-second-bedroom.jpg",
+      "caption": "Second bedroom"
+    },
+    {
+      "file": "MLS_B-B9-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_B-B9-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_A:A4": [
@@ -65,8 +185,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A4-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A4-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A4-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A4-home-office.jpg",
+      "caption": "Home office"
+    },
+    {
+      "file": "MLS_A-A4-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_A-A4-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A4-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_B:B10": [
@@ -75,8 +215,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_B-B10-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_B-B10-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_B-B10-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_B-B10-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_B-B10-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_B-B10-garage.jpg",
+      "caption": "Garage"
+    },
+    {
+      "file": "MLS_B-B10-community-pool.jpg",
+      "caption": "Community pool"
     }
   ],
   "MLS_A:A5": [
@@ -85,8 +245,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A5-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A5-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A5-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A5-family-room.jpg",
+      "caption": "Family room"
+    },
+    {
+      "file": "MLS_A-A5-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_A-A5-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A5-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_B:B11": [
@@ -95,8 +275,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_B-B11-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_B-B11-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_B-B11-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_B-B11-family-room.jpg",
+      "caption": "Family room"
+    },
+    {
+      "file": "MLS_B-B11-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_B-B11-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_B-B11-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_A:A6": [
@@ -105,8 +305,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A6-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A6-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A6-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A6-family-room.jpg",
+      "caption": "Family room"
+    },
+    {
+      "file": "MLS_A-A6-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_A-A6-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A6-backyard.jpg",
+      "caption": "Backyard"
     }
   ],
   "MLS_A:A7": [
@@ -115,8 +335,28 @@
       "caption": "Exterior"
     },
     {
-      "file": "MLS_A-A7-interior.jpg",
-      "caption": "Interior"
+      "file": "MLS_A-A7-living-room.jpg",
+      "caption": "Living room"
+    },
+    {
+      "file": "MLS_A-A7-dining-room.jpg",
+      "caption": "Dining room"
+    },
+    {
+      "file": "MLS_A-A7-kitchen.jpg",
+      "caption": "Kitchen"
+    },
+    {
+      "file": "MLS_A-A7-primary-bedroom.jpg",
+      "caption": "Primary bedroom"
+    },
+    {
+      "file": "MLS_A-A7-bathroom.jpg",
+      "caption": "Bathroom"
+    },
+    {
+      "file": "MLS_A-A7-corner-lot.jpg",
+      "caption": "Corner lot"
     }
   ]
 }

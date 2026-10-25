@@ -543,6 +543,7 @@ select:focus-visible {
 /* --- Listing card --------------------------------------------------------- */
 
 .listing-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -554,13 +555,30 @@ select:focus-visible {
   box-shadow: var(--shadow-card);
 }
 
-.listing-card:focus-visible {
+/* Stretched link: the address link's ::after covers the whole card, so a click anywhere opens the listing. */
+.listing-card__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.listing-card__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.listing-card__link:focus-visible {
+  outline: none;
+}
+
+.listing-card:has(.listing-card__link:focus-visible) {
   outline: 3px solid var(--forest);
   outline-offset: 3px;
 }
 
 .listing-card__media {
   position: relative;
+  z-index: 1;
   aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--sage);
@@ -640,6 +658,81 @@ select:focus-visible {
   margin: 0;
   font-size: 0.9375rem;
   color: var(--ink-muted);
+}
+
+/* --- Card carousel -------------------------------------------------------- */
+
+.card-carousel {
+  touch-action: pan-y;
+}
+
+.card-carousel__btn {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--forest);
+  background: var(--surface);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.15s ease;
+}
+
+.card-carousel__btn--prev {
+  left: 0.5rem;
+}
+
+.card-carousel__btn--next {
+  right: 0.5rem;
+}
+
+.listing-card:hover .card-carousel__btn,
+.listing-card:focus-within .card-carousel__btn {
+  opacity: 1;
+}
+
+.card-carousel__btn:focus-visible {
+  outline: 3px solid var(--forest);
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .card-carousel__btn {
+    width: 40px;
+    height: 40px;
+    opacity: 1;
+  }
+}
+
+.card-carousel__dots {
+  position: absolute;
+  bottom: 0.625rem;
+  left: 50%;
+  display: flex;
+  gap: 5px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.card-carousel__dot {
+  width: 6px;
+  height: 6px;
+  background: var(--surface);
+  border-radius: 50%;
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+.card-carousel__dot--current {
+  opacity: 1;
 }
 
 /* --- Photos, badges, chips ------------------------------------------------ */
@@ -834,23 +927,53 @@ select:focus-visible {
   border-radius: 4px;
 }
 
-.gallery {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
+.carousel {
+  border-radius: var(--radius);
 }
 
-.gallery__tile {
+.carousel:focus-visible {
+  outline: 3px solid var(--forest);
+  outline-offset: 3px;
+}
+
+.carousel__stage {
   position: relative;
-  margin: 0;
   aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--sage);
   border-radius: var(--radius);
+  touch-action: pan-y;
 }
 
-.gallery__caption,
-.gallery__counter {
+@media (min-width: 768px) {
+  .carousel__stage {
+    aspect-ratio: 3 / 2;
+  }
+}
+
+/* Without this a mouse drag on a photo starts the browser's image drag instead of a swipe. */
+.carousel__stage img,
+.card-carousel img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.carousel__track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 350ms ease;
+}
+
+.carousel__slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+}
+
+.carousel__caption,
+.carousel__counter {
   position: absolute;
   bottom: 0.75rem;
   padding: 0.25rem 0.625rem;
@@ -861,25 +984,80 @@ select:focus-visible {
   border-radius: 999px;
 }
 
-.gallery__caption {
+.carousel__caption {
   left: 0.75rem;
 }
 
-.gallery__counter {
+.carousel__counter {
   right: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
-@media (min-width: 768px) {
-  .gallery--split {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 1rem;
-  }
+.carousel__arrow {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--forest);
+  background: var(--surface);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
 
-  /* Beside the exterior, the interior fills the row's height instead of keeping 4:3. */
-  .gallery--split .gallery__tile--side {
-    aspect-ratio: auto;
-  }
+.carousel__arrow--prev {
+  left: 0.75rem;
+}
+
+.carousel__arrow--next {
+  right: 0.75rem;
+}
+
+.carousel__arrow:focus-visible,
+.carousel__thumb:focus-visible {
+  outline: 3px solid var(--forest);
+  outline-offset: 2px;
+}
+
+.carousel__thumbs {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 3px;
+  overflow-x: auto;
+}
+
+.carousel__thumb {
+  flex: 0 0 auto;
+  width: 5.5rem;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sage);
+  border: 0;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+}
+
+.carousel__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.carousel__thumb[aria-current="true"] {
+  outline: 2px solid var(--forest);
+  outline-offset: 1px;
+}
+
+.carousel__thumb[aria-current="true"]:focus-visible {
+  outline-width: 3px;
 }
 
 .detail__layout {
@@ -1120,5 +1298,11 @@ select:focus-visible {
 
   .listing-card:hover .listing-card__media .photo {
     transform: none;
+  }
+
+  .carousel__track,
+  .card-carousel__dot,
+  .card-carousel__btn {
+    transition: none;
   }
 }

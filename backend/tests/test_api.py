@@ -203,15 +203,30 @@ def test_search_items_carry_their_photo_urls(client):
     assert len(items) == 3
     for item in items:
         stem = f"{item['source']}-{item['id']}"
-        assert item["photos"] == [
-            {"url": f"/api/photos/{stem}-exterior.jpg", "caption": "Exterior"},
-            {"url": f"/api/photos/{stem}-interior.jpg", "caption": "Interior"},
-        ]
+        assert len(item["photos"]) == 7
+        assert item["photos"][0] == {"url": f"/api/photos/{stem}-exterior.jpg", "caption": "Exterior"}
+        assert all(photo["url"].startswith(f"/api/photos/{stem}-") for photo in item["photos"])
+
+
+def test_a2_photos_are_a_house_tour_in_room_order(client):
+    item = client.get("/api/listings/MLS_A/A2").json()
+
+    assert [photo["caption"] for photo in item["photos"]] == [
+        "Exterior",
+        "Living room",
+        "Dining room",
+        "Kitchen",
+        "Primary bedroom",
+        "Bathroom",
+        "Backyard",
+    ]
+    assert item["photos"][4]["url"] == "/api/photos/MLS_A-A2-primary-bedroom.jpg"
 
 
 def test_photo_urls_serve_the_jpeg_files(client):
     item = client.get("/api/listings", params={"targetBudget": "500000", "pageSize": "3"}).json()["items"][0]
 
+    assert len(item["photos"]) == 7
     for photo in item["photos"]:
         response = client.get(photo["url"])
         assert response.status_code == 200
@@ -356,7 +371,8 @@ def test_detail_returns_one_listing_scored_for_the_budget(client):
     assert round(body["relevanceScore"], 3) == 0.845
     assert body["scoreBreakdown"]["budget"] == pytest.approx(0.9)
     assert body["scoreBreakdown"]["recency"] == pytest.approx(1 - 51 / 180)
-    assert [p["url"] for p in body["photos"]] == ["/api/photos/MLS_A-A2-exterior.jpg", "/api/photos/MLS_A-A2-interior.jpg"]
+    assert len(body["photos"]) == 7
+    assert body["photos"][0]["url"] == "/api/photos/MLS_A-A2-exterior.jpg"
     assert body["referenceDate"] == "2026-10-23"
     assert body["targetBudget"] == 500000.0
     assert isinstance(body["targetBudget"], float)

@@ -74,7 +74,7 @@ be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (206 tests: repository, identity rule and photo manifest, validation, filtering,
+Backend (208 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation, filtering,
 scoring, pagination, search pipeline, HTTP contract including the single-listing endpoint
 and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
 envelope and any other photo lookup failure left as a 500):
@@ -84,15 +84,18 @@ cd backend
 pytest
 ```
 
-Frontend (112 tests: API client for search and single listing, search state in the URL,
+Frontend (131 tests: API client for search and single listing, search state in the URL,
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
 ids, the not-found page, the embedded location map, detail page fields / photos / score explanation from the server's
 budget / screen-reader score breakdown / 404 / errors, the percent match badge and its bars,
 the results header sentence and filter chips, the Per page select, skeleton loading and the
-photo shimmer, price per square foot, the actionable empty states, gallery captions and
-counters), plus type checking and a production build:
+photo shimmer, price per square foot, the actionable empty states, the detail photo
+carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
+exposed), the card carousel (arrows that do not navigate, swipe that does not open the
+listing, one image per card, no button inside a link) and the `useCarousel` / `useSwipe`
+hooks), plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -151,7 +154,8 @@ ranked list.
       "description": "Updated kitchen, fenced yard, close to schools.",
       "photos": [
         { "url": "/api/photos/MLS_A-A2-exterior.jpg", "caption": "Exterior" },
-        { "url": "/api/photos/MLS_A-A2-interior.jpg", "caption": "Interior" }
+        { "url": "/api/photos/MLS_A-A2-living-room.jpg", "caption": "Living room" }
+        // ... five more: seven photos per listing
       ],
       "relevanceScore": 0.845,
       "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 }
@@ -170,7 +174,7 @@ ranked list.
   contain neither `/` nor `:`: a `/` could not be routed as `/api/listings/{source}/{id}`
   and a `:` would let two identities collide on one `key`. A dataset that breaks this rule
   is rejected at startup (`InvalidListingIdentityError`), like a duplicate identity is.
-- `photos` lists the listing's photos in manifest order (exterior first, then interior), each
+- `photos` lists the listing's photos in manifest order (seven per listing, a house tour that always starts with the `"Exterior"`), each
   with a `url` the API serves (see `GET /api/photos/{file}` below) and a `caption`. A listing
   with no photos has `"photos": []`.
 - `relevanceScore` is **unrounded**; the UI shows it as a whole percent (see Scoring).
@@ -414,7 +418,7 @@ frontend/
                                 getListing)
     api/listingsClient.test.ts
     api/types.ts                request/response types (mirror the API contract)
-    pages/ListingDetail.tsx     the detail page: back link, gallery, facts, description,
+    pages/ListingDetail.tsx     the detail page: back link, photo carousel, facts, description,
                                 location, why this match
     pages/ListingDetail.test.tsx
     components/Hero.tsx         headline band above the search card
@@ -429,7 +433,9 @@ frontend/
     components/MatchBadge.tsx   the match percent badge and the score bar (ScoreBar)
     components/ListingPhoto.tsx photo that shimmers until loaded, initials fallback; pending /
                                 sold ribbon
-    components/PhotoGallery.tsx exterior large, interior beside it; caption and "1 of 2" pills
+    components/PhotoCarousel.tsx detail-page carousel: sliding stage, arrows, thumbnails, keyboard, swipe
+    components/CardCarousel.tsx  the photo area of a result card: one photo, hover arrows, dots, swipe
+    hooks/useCarousel.ts        useCarousel (index, wraps, clamps) and useSwipe (pointer swipe)
     components/LocationMap.tsx  OpenStreetMap embed iframe, shimmer until loaded, coordinates and
                                 "Open larger map" link
     components/FactsStrip.tsx   beds, baths, sqft, price / sq ft, status, listed date, source + id
@@ -439,7 +445,7 @@ frontend/
   package.json / package-lock.json
 data/sample_listings.json       the supplied dataset (unchanged)
 data/photos.json                photo manifest: source:id -> [{file, caption}]
-data/photos/                    24 JPEGs, an exterior and an interior per listing
+data/photos/                    84 JPEGs, seven per listing (exterior, then rooms)
 ```
 
 ## 10. Design
@@ -469,9 +475,17 @@ effects.
   our own to honour. The frame shimmers until the iframe loads, then fades in.
 - **Layout**: a green hero with the search form as one white card overlapping its bottom
   edge; results in a 1 / 2 / 3-column grid at 0 / 640 / 1024 px, 12 px radius, 4:3 photos.
-  The detail page puts the exterior large with the interior beside it (stacked on phones),
-  price and address in Fraunces, a facts strip, the description and location, and a "Why
-  this match" panel.
+  The detail page opens on a photo carousel (price and address in Fraunces follow it), then a
+  facts strip, the description and location, and a "Why this match" panel.
+- **Photo carousels**: the detail page shows one large 4:3 (3:2 from 768 px) stage that slides
+  between the listing's seven photos, with 44 px arrows, a caption and "3 of 7" pill, a
+  thumbnail strip that scrolls inside itself, ArrowLeft / ArrowRight / Home / End on the
+  focused carousel, swipe, and a polite live announcement; the current photo and its
+  neighbours load eagerly, the rest lazily. Result cards render only the current photo (so a
+  page of 10 cards requests 10 images), with 32 px arrows that appear on hover or focus
+  (always visible on touch screens), seven dots and swipe. The card is an `<article>` whose
+  address link is stretched over the whole card, so no button sits inside an `<a>`. The slide
+  animation is off under `prefers-reduced-motion`.
 - **Motion**: one staggered fade-up of the cards per result load and a gentle photo zoom on
   card hover, both CSS only and both switched off under `prefers-reduced-motion`.
 - **Match score**: the badge reads "85% match", a whole percent, over a 4 px sage track with

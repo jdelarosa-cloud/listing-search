@@ -7,6 +7,17 @@ import type { ListingDetailResponse } from "../api/types";
 import { mapEmbedUrl } from "../format";
 import { ListingDetail } from "./ListingDetail";
 
+const PHOTO_TOUR = [
+  ["exterior", "Exterior"],
+  ["living-room", "Living room"],
+  ["dining-room", "Dining room"],
+  ["kitchen", "Kitchen"],
+  ["primary-bedroom", "Primary bedroom"],
+  ["bathroom", "Bathroom"],
+  ["backyard", "Backyard"],
+];
+const PHOTOS = PHOTO_TOUR.map(([slug, caption]) => ({ url: `/api/photos/MLS_A-A2-${slug}.jpg`, caption }));
+
 const A2: ListingDetailResponse = {
   key: "MLS_A:A2",
   id: "A2",
@@ -24,10 +35,7 @@ const A2: ListingDetailResponse = {
   listedDate: "2026-09-02",
   status: "active",
   description: "Updated kitchen, fenced yard, close to schools.",
-  photos: [
-    { url: "/api/photos/MLS_A-A2-exterior.jpg", caption: "Exterior" },
-    { url: "/api/photos/MLS_A-A2-interior.jpg", caption: "Interior" },
-  ],
+  photos: PHOTOS,
   relevanceScore: 0.845,
   scoreBreakdown: { budget: 0.9, recency: 0.7166666666666667 },
   referenceDate: "2026-10-23",
@@ -82,7 +90,7 @@ afterEach(() => {
 });
 
 describe("ListingDetail", () => {
-  it("shows both photos, every field, the description, the score components and a map link", async () => {
+  it("shows the first photo, every field, the description, the score components and a map link", async () => {
     const fetchMock = vi.fn().mockResolvedValue(respond(200, A2));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -92,7 +100,6 @@ describe("ListingDetail", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS_A/A2?targetBudget=500000", expect.anything());
 
     expect(screen.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toHaveAttribute("src", "/api/photos/MLS_A-A2-exterior.jpg");
-    expect(screen.getByRole("img", { name: "Interior of 456 Oak Ave, Springfield" })).toHaveAttribute("src", "/api/photos/MLS_A-A2-interior.jpg");
 
     expect(screen.getByText("$525,000")).toBeInTheDocument();
     expect(screen.getByText("Springfield, VA 22150")).toBeInTheDocument();
@@ -189,7 +196,7 @@ describe("ListingDetail", () => {
     expect(badge).toHaveTextContent("85% match. Match 0.845: budget 0.900, recency 0.717");
   });
 
-  it("renders two side tiles, without a duplicate-key warning, when the manifest repeats a photo", async () => {
+  it("renders a repeated photo as separate slides without a duplicate-key warning", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const repeated = { ...A2, photos: [...A2.photos, A2.photos[1]] };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, repeated)));
@@ -197,8 +204,8 @@ describe("ListingDetail", () => {
     const { container } = renderDetail("/listing/MLS_A/A2");
     await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
 
-    expect(container.querySelectorAll(".gallery__tile--side")).toHaveLength(2);
-    expect(screen.getAllByRole("img", { name: "Interior of 456 Oak Ave, Springfield" })).toHaveLength(2);
+    expect(container.querySelectorAll("figure.carousel__slide")).toHaveLength(8);
+    expect(container.querySelectorAll(".carousel__thumb")).toHaveLength(8);
     const keyWarnings = consoleError.mock.calls.filter((call) => call.some((arg) => typeof arg === "string" && /same key/i.test(arg)));
     expect(keyWarnings).toEqual([]);
     consoleError.mockRestore();
@@ -308,24 +315,117 @@ describe("ListingDetail", () => {
     const { container } = renderDetail("/listing/MLS_A/A2");
     await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
 
-    expect(container.querySelector(".gallery .status-ribbon")).toHaveTextContent("Pending");
+    expect(container.querySelector(".carousel .status-ribbon")).toHaveTextContent("Pending");
   });
 });
 
-describe("ListingDetail gallery, facts and score display", () => {
-  it("captions each photo and counts it against the total", async () => {
+describe("ListingDetail carousel, facts and score display", () => {
+  it("starts on the exterior, with its caption and a 1 of 7 counter", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
 
     const { container } = renderDetail("/listing/MLS_A/A2?targetBudget=500000");
     await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
 
-    const [exterior, interior] = Array.from(container.querySelectorAll("figure.gallery__tile"), (figure) => within(figure as HTMLElement));
-    expect(exterior.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
-    expect(exterior.getByText("Exterior").tagName).toBe("FIGCAPTION");
-    expect(exterior.getByText("1 of 2")).toHaveClass("gallery__counter");
-    expect(interior.getByRole("img", { name: "Interior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
-    expect(interior.getByText("Interior").tagName).toBe("FIGCAPTION");
-    expect(interior.getByText("2 of 2")).toHaveClass("gallery__counter");
+    const region = screen.getByRole("region", { name: "Photos of 456 Oak Ave, Springfield" });
+    expect(region).toHaveAttribute("aria-roledescription", "carousel");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(within(region).getByText("1 of 7")).toHaveClass("carousel__counter");
+    expect(container.querySelector(".carousel__caption")).toHaveTextContent("Exterior");
+    expect(container.querySelector("[aria-live]")).toBeEmptyDOMElement();
+  });
+
+  it("steps with Next and Previous, wrapping from the first photo to the last", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    const user = userEvent.setup();
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+
+    await user.click(screen.getByRole("button", { name: "Next photo" }));
+    expect(screen.getByText("2 of 7")).toBeInTheDocument();
+    expect(container.querySelector(".carousel__caption")).toHaveTextContent("Living room");
+
+    await user.click(screen.getByRole("button", { name: "Previous photo" }));
+    await user.click(screen.getByRole("button", { name: "Previous photo" }));
+    expect(screen.getByText("7 of 7")).toBeInTheDocument();
+    expect(container.querySelector(".carousel__caption")).toHaveTextContent("Backyard");
+  });
+
+  it("moves with ArrowRight, ArrowLeft, End and Home while focus is in the carousel", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    const user = userEvent.setup();
+
+    renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    const region = screen.getByRole("region", { name: /Photos of/ });
+
+    region.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(region).getByText("2 of 7")).toBeInTheDocument();
+    await user.keyboard("{End}");
+    expect(within(region).getByText("7 of 7")).toBeInTheDocument();
+    await user.keyboard("{ArrowLeft}");
+    expect(within(region).getByText("6 of 7")).toBeInTheDocument();
+    await user.keyboard("{Home}");
+    expect(within(region).getByText("1 of 7")).toBeInTheDocument();
+  });
+
+  it("jumps to a thumbnail, marks it current and announces the change", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    const user = userEvent.setup();
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    expect(container.querySelectorAll(".carousel__thumb")).toHaveLength(7);
+    expect(screen.getByRole("button", { name: "Show photo 1: Exterior" })).toHaveAttribute("aria-current", "true");
+
+    await user.click(screen.getByRole("button", { name: "Show photo 4: Kitchen" }));
+
+    expect(screen.getByRole("button", { name: "Show photo 4: Kitchen" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Show photo 1: Exterior" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByText("4 of 7")).toBeInTheDocument();
+    expect(container.querySelector("[aria-live='polite']")).toHaveTextContent("Photo 4 of 7: Kitchen");
+  });
+
+  it("swipes to the next photo with a left drag on the stage", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    const stage = container.querySelector(".carousel__stage")!;
+
+    fireEvent.pointerDown(stage, { clientX: 300, clientY: 100 });
+    fireEvent.pointerUp(stage, { clientX: 220, clientY: 104 });
+
+    expect(screen.getByText("2 of 7")).toBeInTheDocument();
+  });
+
+  it("exposes only the current slide and loads its neighbours eagerly", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    const user = userEvent.setup();
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    await user.click(screen.getByRole("button", { name: "Next photo" }));
+
+    const slides = Array.from(container.querySelectorAll<HTMLElement>("figure.carousel__slide"));
+    expect(slides.map((slide) => slide.getAttribute("aria-hidden"))).toEqual(["true", null, "true", "true", "true", "true", "true"]);
+    expect(slides.map((slide) => slide.hasAttribute("inert"))).toEqual([true, false, true, true, true, true, true]);
+    expect(slides[1]).toHaveAttribute("aria-label", "2 of 7: Living room");
+    expect(slides.map((slide) => slide.querySelector("img")!.getAttribute("loading"))).toEqual(["eager", "eager", "eager", "lazy", "lazy", "lazy", "lazy"]);
+    expect(screen.getAllByRole("img", { name: "Living room of 456 Oak Ave, Springfield" })).toHaveLength(1);
+  });
+
+  it("shows no arrows, thumbnails or counter for a single photo, but keeps the caption", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, { ...A2, photos: [A2.photos[0]] })));
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" });
+
+    expect(screen.queryByRole("button", { name: /photo/i })).toBeNull();
+    expect(container.querySelector(".carousel__thumbs")).toBeNull();
+    expect(container.querySelector(".carousel__counter")).toBeNull();
+    expect(container.querySelector(".carousel__caption")).toHaveTextContent("Exterior");
   });
 
   it("leaves out the captions and counter when the listing has no photos", async () => {
@@ -334,8 +434,9 @@ describe("ListingDetail gallery, facts and score display", () => {
     const { container } = renderDetail("/listing/MLS_A/A2");
     await screen.findByRole("img", { name: "No photo available for 456 Oak Ave, Springfield" });
 
-    expect(container.querySelector(".gallery figcaption")).toBeNull();
-    expect(container.querySelector(".gallery__counter")).toBeNull();
+    expect(screen.queryByRole("region", { name: /Photos of/ })).toBeNull();
+    expect(container.querySelector(".carousel__caption")).toBeNull();
+    expect(container.querySelector(".carousel__counter")).toBeNull();
   });
 
   it("puts the price per square foot right after the size, and leaves it out when the size is unknown", async () => {

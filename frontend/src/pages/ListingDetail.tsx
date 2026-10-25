@@ -4,7 +4,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import type { ListingDetailResponse } from "../api/types";
 import { FactsStrip } from "../components/FactsStrip";
 import { LocationMap } from "../components/LocationMap";
-import { PhotoGallery } from "../components/PhotoGallery";
+import { PhotoCarousel } from "../components/PhotoCarousel";
 import { WhyThisMatch } from "../components/WhyThisMatch";
 import { formatPrice } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
@@ -68,7 +68,7 @@ export function ListingDetail() {
 function ListingView({ listing }: { listing: ListingDetailResponse }) {
   return (
     <article className="detail">
-      <PhotoGallery listing={listing} />
+      <PhotoCarousel key={listing.key} listing={listing} />
 
       <div className="detail__layout">
         <div className="detail__main">

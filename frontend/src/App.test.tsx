@@ -27,9 +27,14 @@ function listing(overrides: Partial<ListingResult>): ListingResult {
     status: "active",
     description: "Bright condo",
     photos: [
-      { url: `/api/photos/${source}-${id}-exterior.jpg`, caption: "Exterior" },
-      { url: `/api/photos/${source}-${id}-interior.jpg`, caption: "Interior" },
-    ],
+      ["exterior", "Exterior"],
+      ["living-room", "Living room"],
+      ["kitchen", "Kitchen"],
+      ["bedroom", "Bedroom"],
+      ["bathroom", "Bathroom"],
+      ["balcony", "Balcony"],
+      ["neighborhood", "Neighborhood"],
+    ].map(([slug, caption]) => ({ url: `/api/photos/${source}-${id}-${slug}.jpg`, caption })),
     relevanceScore: 0.76833,
     scoreBreakdown: { budget: 0.8, recency: 0.6944 },
     ...overrides,
@@ -379,7 +384,7 @@ describe("App", () => {
     expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&pageSize=5&page=2");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS_A/A2?targetBudget=500000");
     expect(screen.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Interior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
+    expect(screen.getByText("1 of 7")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Back to results" }));
 
@@ -389,6 +394,110 @@ describe("App", () => {
     expect(screen.getByLabelText("City")).toHaveValue("Springfield");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
     expect(screen.getByText(/Page 2 of 4/)).toBeInTheDocument();
+  });
+
+  it("flips a card's photo with its Next button without leaving the results", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByText("456 Oak Ave");
+    const card = cards()[0];
+    const before = currentLocation();
+    const requests = fetchMock.mock.calls.length;
+
+    await user.click(within(card).getByRole("button", { name: "Next photo of 456 Oak Ave" }));
+
+    expect(within(card).getByRole("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-living-room.jpg");
+    expect(within(card).getByRole("img")).toHaveAccessibleName("Living room of 456 Oak Ave, Springfield");
+    expect(currentLocation()).toBe(before);
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+
+    await user.click(within(card).getByRole("button", { name: "Previous photo of 456 Oak Ave" }));
+    await user.click(within(card).getByRole("button", { name: "Previous photo of 456 Oak Ave" }));
+    expect(within(card).getByRole("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-neighborhood.jpg");
+    expect(currentLocation()).toBe(before);
+  });
+
+  it("opens the listing from a click on the address link or on the photo, but not on a carousel button", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.startsWith("/api/listings/MLS_A/A2") ? A2_DETAIL : SPRINGFIELD_500K))));
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByText("456 Oak Ave");
+
+    await user.click(within(cards()[0]).getByRole("link", { name: "456 Oak Ave" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+
+    await user.click(screen.getByRole("link", { name: "Back to results" }));
+    await screen.findByRole("list", { name: "Listings" });
+
+    await user.click(within(cards()[0]).getByRole("img"));
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+  });
+
+  it("does not open the listing from the click that follows a swipe, but does from the next tap", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.startsWith("/api/listings/MLS_A/A2") ? A2_DETAIL : SPRINGFIELD_500K))));
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByText("456 Oak Ave");
+    const card = cards()[0];
+    const before = currentLocation();
+    const photo = within(card).getByRole("img");
+    const media = photo.closest(".listing-card__media")!;
+
+    fireEvent.pointerDown(media, { clientX: 250, clientY: 80 });
+    fireEvent.pointerUp(media, { clientX: 170, clientY: 84 });
+    fireEvent.click(photo);
+
+    expect(within(card).getByRole("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-living-room.jpg");
+    expect(currentLocation()).toBe(before);
+
+    fireEvent.pointerDown(media, { clientX: 100, clientY: 80 });
+    fireEvent.pointerUp(media, { clientX: 100, clientY: 80 });
+    fireEvent.click(within(card).getByRole("img"));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+  });
+
+  it("puts no button or link inside a link, shows one image per card, and prefetches the next photo after interaction", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
+    const requested: string[] = [];
+    class ImageSpy {
+      set src(value: string) {
+        requested.push(value);
+      }
+    }
+    vi.stubGlobal("Image", ImageSpy);
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByText("456 Oak Ave");
+
+    for (const card of cards()) {
+      expect(card.querySelector("a button, a a")).toBeNull();
+      expect(card.querySelectorAll("img")).toHaveLength(1);
+    }
+    expect(requested).toEqual([]);
+
+    await user.hover(within(cards()[0]).getByRole("img"));
+    expect(requested).toEqual(["/api/photos/MLS_A-A2-living-room.jpg"]);
+    await user.click(within(cards()[0]).getByRole("button", { name: "Next photo of 456 Oak Ave" }));
+    expect(requested).toEqual(["/api/photos/MLS_A-A2-living-room.jpg", "/api/photos/MLS_A-A2-kitchen.jpg"]);
+  });
+
+  it("gives a one-photo card no carousel buttons", async () => {
+    const one = listing({ photos: [{ url: "/api/photos/MLS_A-A1-exterior.jpg", caption: "Exterior" }] });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([one]))));
+
+    renderApp();
+    await screen.findByText("123 Main St");
+
+    expect(within(cards()[0]).queryByRole("button")).toBeNull();
+    expect(cards()[0].querySelector(".card-carousel__dots")).toBeNull();
   });
 
   it("encodes a source or id that needs it in the card link, and the detail page decodes it for the request", async () => {

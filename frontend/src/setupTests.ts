@@ -9,3 +9,9 @@ afterEach(cleanup);
 // jsdom does not implement scrolling and logs an error for every call; the
 // detail page scrolls to the top when it opens.
 window.scrollTo = () => {};
+
+// jsdom has no PointerEvent, so fireEvent.pointerDown would drop clientX/clientY.
+if (typeof window.PointerEvent === "undefined") {
+  class PointerEventShim extends MouseEvent {}
+  window.PointerEvent = PointerEventShim as unknown as typeof PointerEvent;
+}
