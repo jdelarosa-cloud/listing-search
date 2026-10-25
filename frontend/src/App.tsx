@@ -256,6 +256,14 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
     if (listRequest) go({ ...listRequest, page }, { keepForm: true });
   }
 
+  // Previous / Next sit under the results, so paging from there brings the reader back to the top of them.
+  const resultsRef = useRef<HTMLElement>(null);
+  function handlePageStep(page: number) {
+    handlePageChange(page);
+    const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    resultsRef.current?.scrollIntoView?.({ block: "start", behavior: calm ? "auto" : "smooth" });
+  }
+
   // Switching view re-views the results on screen: same filters, the URL's List paging, the typed form untouched.
   function handleViewChange(next: ViewMode) {
     if (!listRequest || next === view) return;
@@ -346,7 +354,7 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
           )}
         </section>
 
-        <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
+        <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy} ref={resultsRef}>
           {busy && <p className="status">Loading listings…</p>}
 
           {busy && !data && (view === "field" ? <FitField listings={[]} total={0} referenceDate="" budget={targetBudget} linkSearch="" busy onSetBudget={setBudget} /> : <ResultsSkeleton layout={layout} />)}
@@ -364,9 +372,7 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
                 onViewChange={handleViewChange}
                 layout={layout}
                 onLayoutChange={handleLayoutChange}
-              >
-                {listPage && <Pagination result={listPage} busy={busy} onPageChange={handlePageChange} />}
-              </ResultsHeader>
+              />
               {data.total === 0 ? (
                 <EmptyResults request={dataRequest} onSearch={searchWith} />
               ) : view === "field" ? (
@@ -409,17 +415,20 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
                   </div>
                 </div>
               ) : (
-                <ResultsIndex
-                  // A new search resets the cards (their photo carousels start at the first photo).
-                  key={linkSearch}
-                  listings={listPage.items}
-                  layout={layout}
-                  firstRank={(listPage.page - 1) * listPage.pageSize + 1}
-                  referenceDate={listPage.referenceDate}
-                  targetBudget={targetBudget}
-                  linkSearch={linkSearch}
-                  busy={busy}
-                />
+                <>
+                  <ResultsIndex
+                    // A new search resets the cards (their photo carousels start at the first photo).
+                    key={linkSearch}
+                    listings={listPage.items}
+                    layout={layout}
+                    firstRank={(listPage.page - 1) * listPage.pageSize + 1}
+                    referenceDate={listPage.referenceDate}
+                    targetBudget={targetBudget}
+                    linkSearch={linkSearch}
+                    busy={busy}
+                  />
+                  <Pagination result={listPage} busy={busy} onPageChange={handlePageStep} />
+                </>
               )}
             </>
           )}

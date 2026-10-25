@@ -456,9 +456,9 @@ frontend/
     pages/ListingDetail.test.tsx
     components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
     components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
-    components/ResultsHeader.tsx  "4 homes fit · sorted by fit" (or by the chosen sort), the Field | List toggle; in List the Sort select and the
-                                Grid | Rows toggle, range and page and Per page; in Field the
-                                "top 100 of N" note
+    components/ResultsHeader.tsx  "4 homes fit · sorted by fit" (or by the chosen sort) with the range and page,
+                                and the Field | List toggle; in List a toolbar row below with
+                                Grid | Rows, Sort and Per page; in Field the "top 100 of N" note
     components/FitField.tsx     the fit field: homes as buttons over an SVG, selection, keyboard,
                                 touch, glide, the focus card beside it; with no budget, a ghosted
                                 plot and the "Plot homes around your budget" prompt
@@ -485,7 +485,7 @@ frontend/
                                 "Open larger map" link
     components/FactsStrip.tsx   beds, baths, sqft, price / sq ft, status, listed date, source + id
     components/WhyItFits.tsx    budget and recency as percents with bars, in plain English
-    components/Pagination.tsx   Previous / Next
+    components/Pagination.tsx   Previous / Next under the results, hidden on a single page
     styles.css                  palette and type variables, layout, motion
   package.json / package-lock.json
 data/sample_listings.json       the supplied dataset (unchanged)
@@ -536,8 +536,8 @@ header, the page title and this README); the score is called **"fit"** everywher
   `aria-invalid` and a wavy signal-ink underline, and the messages are listed under the
   sentence in a `role="alert"` box that also says the rows below are from the previous
   search.
-- **Results as cards or rows**: List mode has a **Grid | Rows** switch beside Per page (a
-  segmented control like Field | List; the choice is `layout=rows` in the URL, Grid is the
+- **Results as cards or rows**: List mode has a **Grid | Rows** switch in the toolbar under the
+  results title (a smaller segmented control like Field | List; the choice is `layout=rows` in the URL, Grid is the
   default and unwritten, and switching it is a re-view: the typed form and page stay and no
   request is made, nor when browser Back / Forward steps across a switch). The **grid** shows three columns from 1024 px, two from 640 px, one below
   (16 px gaps, 20 from 1024 px): each card has a 4:3 photo with the card carousel, the rank
@@ -627,9 +627,14 @@ header, the page title and this README); the score is called **"fit"** everywher
   Extra text pairings on the field, measured: ink-muted on the white plot 6.7:1, cobalt-ink
   6.9:1, signal-ink 5.6:1, paper on the ink percent tags 16.1:1; the signal ring and dot on
   white are 3.1:1 (non-text marks, doubled by the focus card and the button names).
-- **Results header and footer**: "4 homes fit · sorted by fit" (or "No homes fit these
-  filters") with the range and page in small mono, and the Per page select and ink
-  Previous / Next pills at the right. The footer reads "Listings from MLS_A and MLS_B · fit
+- **Results header, paging and footer**: the header is two rows. The first is "4 homes fit ·
+  sorted by fit" (or "No homes fit these filters") with the range and page in small mono, and
+  the Field | List toggle at the right. In List a second row, under a hairline, holds the
+  smaller Grid | Rows toggle on the left and the Sort and Per page selects (small mono labels,
+  each select as wide as its chosen option) on the right. **Previous / Next** sit centred under
+  the results, with arrows, only when there is more than one page; paging scrolls back to the
+  top of the results, and a button with nowhere to go is a light outline rather than a filled
+  pill. The footer reads "Listings from MLS_A and MLS_B · fit
   measured from Oct 25, 2026 (today, UTC)"; the date part appears once a response has.
 - **Detail page**: "Back to your 4 homes" (or "Back to results" when the search on screen is
   not the one the link goes back to), the address as a large serif title, price in Geist, a

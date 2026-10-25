@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 import type { SearchResponse, SortOption } from "../api/types";
 import { describePreviousHomes, formatNumber } from "../format";
 import { describeSort, FIELD_PAGE_SIZE, PAGE_SIZE_OPTIONS, SORT_OPTIONS, type LayoutMode, type ViewMode } from "../searchState";
@@ -28,8 +26,6 @@ interface ResultsHeaderProps {
   onViewChange: (view: ViewMode) => void;
   layout: LayoutMode;
   onLayoutChange: (layout: LayoutMode) => void;
-  /** The pagination controls, laid out alongside the page size (List view only). */
-  children?: ReactNode;
 }
 
 /** "Showing 1–10 of 25 results"; "0 of 4 results on this page" past the last page. */
@@ -53,7 +49,11 @@ function describeFieldRange(result: SearchResponse): string | null {
   return result.total > cap ? `Showing the top ${cap} of ${formatNumber(result.total)} homes` : null;
 }
 
-export function ResultsHeader({ result, pageSize, onPageSizeChange, sort, onSortChange, view, resultShape, onViewChange, layout, onLayoutChange, children }: ResultsHeaderProps) {
+/**
+ * Two rows: what is on screen and which view (Field | List), then, in List mode only, a quieter toolbar for how
+ * it is laid out and ordered. Paging lives below the results (see App), where the reader finishes a page.
+ */
+export function ResultsHeader({ result, pageSize, onPageSizeChange, sort, onSortChange, view, resultShape, onViewChange, layout, onLayoutChange }: ResultsHeaderProps) {
   const fieldRange =
     view !== "field" || resultShape === "other"
       ? null
@@ -62,16 +62,16 @@ export function ResultsHeader({ result, pageSize, onPageSizeChange, sort, onSort
         : describeFieldRange(result);
   return (
     <header className="results-header">
-      <div className="results-header__summary">
-        <h2 className="results-header__title">{describeResults(result.total, view === "field" ? "fit" : result.sort)}</h2>
-        {view === "list" && resultShape === "view" && (
-          <p className="results-header__range">
-            {describeRange(result)} · Page {result.page} of {Math.max(result.totalPages, 1)}
-          </p>
-        )}
-        {fieldRange && <p className="results-header__range">{fieldRange}</p>}
-      </div>
-      <div className="results-header__controls">
+      <div className="results-header__top">
+        <div className="results-header__summary">
+          <h2 className="results-header__title">{describeResults(result.total, view === "field" ? "fit" : result.sort)}</h2>
+          {view === "list" && resultShape === "view" && (
+            <p className="results-header__range">
+              {describeRange(result)} · Page {result.page} of {Math.max(result.totalPages, 1)}
+            </p>
+          )}
+          {fieldRange && <p className="results-header__range">{fieldRange}</p>}
+        </div>
         <div className="view-toggle" role="group" aria-label="View">
           {(["field", "list"] as const).map((option) => (
             <button key={option} type="button" className="view-toggle__option" aria-pressed={view === option} onClick={() => onViewChange(option)}>
@@ -79,26 +79,18 @@ export function ResultsHeader({ result, pageSize, onPageSizeChange, sort, onSort
             </button>
           ))}
         </div>
-        {view === "list" && (
-          <>
-            <div className="view-toggle" role="group" aria-label="Layout">
-              {(["grid", "rows"] as const).map((option) => (
-                <button key={option} type="button" className="view-toggle__option" aria-pressed={layout === option} onClick={() => onLayoutChange(option)}>
-                  {option === "grid" ? "Grid" : "Rows"}
-                </button>
-              ))}
-            </div>
-            <div className="page-size">
-              <label htmlFor="pageSize">Per page</label>
-              <select id="pageSize" name="pageSize" value={pageSize} onChange={(event) => onPageSizeChange(event.target.value)}>
-                {PAGE_SIZE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="page-size">
+      </div>
+      {view === "list" && (
+        <div className="results-toolbar">
+          <div className="view-toggle view-toggle--small" role="group" aria-label="Layout">
+            {(["grid", "rows"] as const).map((option) => (
+              <button key={option} type="button" className="view-toggle__option" aria-pressed={layout === option} onClick={() => onLayoutChange(option)}>
+                {option === "grid" ? "Grid" : "Rows"}
+              </button>
+            ))}
+          </div>
+          <div className="results-toolbar__selects">
+            <div className="select-field">
               <label htmlFor="sort">Sort</label>
               <select id="sort" name="sort" value={sort} onChange={(event) => onSortChange(event.target.value as SortOption)}>
                 {SORT_OPTIONS.map((option) => (
@@ -108,10 +100,19 @@ export function ResultsHeader({ result, pageSize, onPageSizeChange, sort, onSort
                 ))}
               </select>
             </div>
-            {children}
-          </>
-        )}
-      </div>
+            <div className="select-field">
+              <label htmlFor="pageSize">Per page</label>
+              <select id="pageSize" name="pageSize" value={pageSize} onChange={(event) => onPageSizeChange(event.target.value)}>
+                {PAGE_SIZE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

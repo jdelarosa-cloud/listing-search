@@ -259,6 +259,33 @@ describe("App", () => {
     expect(await screen.findByText("Page 1 house")).toBeInTheDocument();
   });
 
+  it("puts Previous / Next under the results and brings the reader back to their top when paging", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
+    try {
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
+        const pageNumber = Number(new URL(url, "http://localhost").searchParams.get("page"));
+        return Promise.resolve(ok(page([listing({ address: `Page ${pageNumber} house` })], { page: pageNumber, total: 2, pageSize: 1, totalPages: 2 })));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderApp();
+      const results = await screen.findByRole("list", { name: "Listings" });
+      const pagination = screen.getByRole("navigation", { name: "Pagination" });
+      expect(results.compareDocumentPosition(pagination) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Next" }));
+      expect(await screen.findByText("Page 2 house")).toBeInTheDocument();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(document.querySelector(".results-area"));
+      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("re-runs the search and restores its filters on browser Back", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation((url: string) => {
@@ -1732,15 +1759,17 @@ describe("App view toggle", () => {
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=24&page=1");
   });
 
-  it("round-trips view=list through the URL and keeps the List's Per page and Previous / Next", async () => {
+  it("round-trips view=list through the URL and keeps the List's Sort and Per page", async () => {
     fieldFetch();
 
     renderApp("/?view=list");
 
     expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("navigation", { name: "Pagination" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Sort")).toBeInTheDocument();
     expect(screen.getByLabelText("Per page")).toBeInTheDocument();
+    // One page of results has nowhere to page to, so Previous / Next stay out of the way.
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).not.toBeInTheDocument();
   });
 
   it("keeps the view when the search changes", async () => {
