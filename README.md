@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (268 tests: the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
+Frontend (278 tests: the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -533,11 +533,13 @@ header, the page title and this README); the score is called **"fit"** everywher
 - **Default view**: no budget opens the List (the grid), a budget opens the Field. "A budget" means
   a positive plain decimal (`500000`, `450000.50`); blank, `abc`, `0` and `-5` are not, so they
   default to the List and a rejected budget never swaps the previous cards for the Field's
-  prompt. One rule decides what is on screen: the Field | List toggle takes effect at once, but
+  prompt. One rule decides what is on screen: the Field | List toggle takes effect at once, and
+  so does browser Back / Forward onto a search that names a different `view` (or drops it), but
   when the URL's view changes only because the budget-derived default did (a budget added,
   cleared or made invalid, in the sentence or the Field's panel), the screen keeps the view and
   results it has (dimmed while loading, with the note if the request fails) and switches only
-  when a successful response arrives. `view` is
+  when a successful response arrives. The view on screen also survives a visit to a listing:
+  browser Back from its page returns to it. `view` is
   written to the URL only when it differs from that default (`view=field` without a budget,
   `view=list` with one), and an explicit `view` survives later searches: adding a budget on a
   page with no `view` moves to the Field, `/?targetBudget=500000&view=list` stays List, and

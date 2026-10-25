@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
 import type { SearchFormValues, SearchRequest } from "./api/types";
@@ -54,7 +54,9 @@ export function App() {
   // Owned above the routes so the results outlive a visit to a listing: on the
   // way back they are on screen at once while the search re-runs, and a
   // rejected search reached with browser Back still has them to fall back on.
+  // The view they were shown in comes back with them.
   const listingSearch = useListingSearch();
+  const renderedView = useRenderedView(listingSearch);
   const { data, dataRequest } = listingSearch;
   const resultsOnScreen = data && dataRequest ? { filters: filterKey(dataRequest), total: data.total } : null;
 
@@ -68,7 +70,7 @@ export function App() {
         </div>
       </header>
       <Routes>
-        <Route path="/" element={<SearchPage listingSearch={listingSearch} />} />
+        <Route path="/" element={<SearchPage listingSearch={listingSearch} renderedView={renderedView} />} />
         <Route path="/listing/:source/:id" element={<ListingDetail resultsOnScreen={resultsOnScreen} />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
@@ -76,7 +78,81 @@ export function App() {
   );
 }
 
-function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
+/** Which view the search page renders once there are results. */
+interface RenderedView {
+  shown: ViewMode;
+  /** The Field on screen just replaced a List because a budget first appeared: it opens with the crosshair pulse. */
+  pulseOnArrival: boolean;
+  /** An explicit change (the Field | List toggle): it takes effect at once. */
+  show: (next: ViewMode) => void;
+}
+
+/** The search page's last URL: the view it named, if any, and the view it implies. */
+interface SearchPageUrl {
+  explicit: ViewMode | null;
+  view: ViewMode;
+}
+
+function searchPageUrl(search: string): SearchPageUrl {
+  const params = new URLSearchParams(search);
+  return { explicit: explicitViewFromSearchParams(params), view: viewFromSearchParams(params) };
+}
+
+/**
+ * One rule decides which view is rendered. An explicit change takes effect at once: the Field | List toggle, or
+ * browser Back / Forward onto an entry that names a different view than the one left, or drops it. An implicit one
+ * (the URL's view changed only because the budget-derived default did) waits for a successful response to the new
+ * search, so while it loads, and if it fails, the screen keeps the view and results it has. The URL never carries a
+ * view just to hold the screen. Kept next to the search, above the routes, so a listing's page and browser Back
+ * return to the view that was on screen rather than re-deriving it from the URL.
+ */
+function useRenderedView({ data, dataRequest }: ListingSearchState): RenderedView {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const onSearchPage = location.pathname === "/";
+  // Unused until the first response, which sets it (until then the search page shows the URL's view).
+  const [shown, setShown] = useState<ViewMode>("list");
+  const [pulseOnArrival, setPulseOnArrival] = useState(false);
+  // The response the view was last synced to, and the request that produced it.
+  const [synced, setSynced] = useState({ data, request: dataRequest });
+  // The location last rendered, and the search page's last URL (a listing's page leaves it as it was).
+  const [seenKey, setSeenKey] = useState(location.key);
+  const [lastSearch, setLastSearch] = useState<SearchPageUrl>(() => searchPageUrl(onSearchPage ? location.search : ""));
+
+  // Both adjustments run during render, before anything is painted (React's pattern for state that follows a
+  // changed value); each guard is false once its state has caught up, so neither can loop.
+  let searchUrl = lastSearch;
+  let shownNow = shown;
+  if (location.key !== seenKey) {
+    setSeenKey(location.key);
+    // The pulse belongs to the render the budget landed in: a Field drawn again later (after a listing's page,
+    // say) does not pulse again.
+    setPulseOnArrival(false);
+    if (onSearchPage) {
+      searchUrl = searchPageUrl(location.search);
+      setLastSearch(searchUrl);
+      if (navigationType === NavigationType.Pop && searchUrl.explicit !== lastSearch.explicit) {
+        shownNow = searchUrl.view;
+        setShown(shownNow);
+      }
+    }
+  }
+  if (data !== synced.data) {
+    // A new successful response (`data` changes only on success): the view becomes the one the search page's URL
+    // implies. The crosshair pulses only when it opens the Field over a List whose results had no budget.
+    setSynced({ data, request: dataRequest });
+    setPulseOnArrival(synced.request !== null && parseBudget(synced.request.targetBudget) === null && shownNow === "list" && searchUrl.view === "field");
+    setShown(searchUrl.view);
+  }
+
+  const show = useCallback((next: ViewMode) => {
+    setShown(next);
+    setPulseOnArrival(false);
+  }, []);
+  return { shown, pulseOnArrival, show };
+}
+
+function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSearchState; renderedView: RenderedView }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigationType = useNavigationType();
@@ -87,18 +163,8 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   const layout = layoutFromSearchParams(searchParams);
   const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
   const { status, data, dataRequest, error, search } = listingSearch;
-  // One rule decides which view is rendered. An explicit change (the Field | List toggle) takes effect at once.
-  // An implicit one (the URL's view changed only because the budget-derived default did) waits for a successful
-  // response to the new search, so while it loads, and if it fails, the screen keeps the view and results it has.
-  // The URL never carries a view just to hold the screen.
-  const [shown, setShown] = useState<ViewMode>(urlView);
-  const [syncedData, setSyncedData] = useState(data);
-  const [pulseOnArrival, setPulseOnArrival] = useState(false);
-  if (data !== syncedData) {
-    setSyncedData(data);
-    setPulseOnArrival(syncedData !== null && shown === "list" && urlView === "field");
-    setShown(urlView);
-  }
+  // The rendered view follows the rule in useRenderedView; before the first results there is only the URL's.
+  const { shown, pulseOnArrival, show } = renderedView;
   const view: ViewMode = data === null ? urlView : shown;
   // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
   const targetBudget = parseBudget((dataRequest ?? requestFromSearchParams(searchParams)).targetBudget);
@@ -161,8 +227,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   // Switching view re-views the results on screen: same filters, the URL's List paging, the typed form untouched.
   function handleViewChange(next: ViewMode) {
     if (!listRequest || next === view) return;
-    setShown(next);
-    setPulseOnArrival(false);
+    show(next);
     go(listRequest, { keepForm: true }, next);
   }
 

@@ -2379,22 +2379,39 @@ describe("App budget-derived default view", () => {
   });
 });
 
-/** Records whether the List of cards is ever in the document, between renders too, not only when a test looks. */
-function watchForList() {
+/**
+ * Records whether anything matching `selector` is ever in the document, between renders too, not only when a test
+ * looks. It reads the observer's records, every node added and the nodes inside it, so an element that is added and
+ * removed again within one React update (before the observer's callback runs) still counts.
+ */
+function watchFor(selector: string) {
   let seen = false;
-  const check = () => {
-    if (document.querySelector('[aria-label="Listings"]')) seen = true;
+  const matches = (node: Node) => node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null);
+  const read = (records: MutationRecord[]) => {
+    if (records.some((record) => [...record.addedNodes].some(matches))) seen = true;
   };
-  const observer = new MutationObserver(check);
+  const check = () => {
+    if (document.querySelector(selector)) seen = true;
+  };
+  const observer = new MutationObserver(read);
   observer.observe(document.body, { childList: true, subtree: true });
   return {
     check,
     ever: () => {
+      read(observer.takeRecords());
       check();
       observer.disconnect();
       return seen;
     },
   };
+}
+
+/** The Listings list, or any of its cards or rows. */
+const LIST_OR_CARD = '[aria-label="Listings"], .card-grid__item, .index-list__item';
+
+/** Records whether the List of cards is ever in the document (see watchFor). */
+function watchForList() {
+  return watchFor(LIST_OR_CARD);
 }
 
 const VIEW_FAILURES = [
@@ -2508,5 +2525,286 @@ describe("App rendered view: implicit changes wait for a successful response", (
     expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
     await act(async () => gate.resolve());
     await waitFor(() => expect(cards().length).toBeGreaterThan(0));
+  });
+});
+
+describe("watchFor (test helper)", () => {
+  it("catches a List added and removed again before the observer's callback runs, and a card added inside another node", async () => {
+    const list = watchForList();
+    const listings = document.createElement("ul");
+    listings.setAttribute("aria-label", "Listings");
+    document.body.append(listings);
+    listings.remove();
+    expect(document.querySelector(LIST_OR_CARD)).toBeNull();
+    expect(list.ever()).toBe(true);
+
+    const card = watchForList();
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = '<ul><li class="card-grid__item"></li></ul>';
+    document.body.append(wrapper);
+    wrapper.remove();
+    // Let the observer's callback deliver the records this time.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(card.ever()).toBe(true);
+  });
+
+  it("does not report a List when only other nodes come and go", () => {
+    const list = watchForList();
+    const other = document.createElement("ul");
+    other.setAttribute("aria-label", "Homes by fit");
+    document.body.append(other);
+    other.remove();
+    expect(list.ever()).toBe(false);
+  });
+});
+
+/** Stands in for the browser's Forward button. */
+function BrowserForward() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(1)}>
+      Browser forward
+    </button>
+  );
+}
+
+function renderWithForward(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+      <LocationProbe />
+      <BrowserBack />
+      <BrowserForward />
+    </MemoryRouter>,
+  );
+}
+
+/** Waits until no search is in flight. */
+async function settled() {
+  await waitFor(() => expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument());
+}
+
+const BUDGET_MESSAGE = [{ field: "targetBudget", message: "targetBudget must be a number" }];
+
+describe("App rendered view through a listing's page and browser history", () => {
+  it("browser Back from a listing returns to the Field held after an invalid budget, with the note, and never shows the List", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(url.startsWith("/api/listings/MLS_") ? ok(A2_DETAIL) : url.includes("targetBudget=abc") ? badRequest(BUDGET_MESSAGE) : ok(FIELD_500K)),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderInView(FIELD_PATH);
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.clear(screen.getByLabelText("Target budget (USD)"));
+    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=abc");
+
+    act(() => homeButtons()[0].focus());
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+
+    const list = watchForList();
+    const requests = fetchMock.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(requests + 1));
+    await settled();
+
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=abc");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=abc&pageSize=12&page=1");
+    expect(screen.getByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(homeButtons()).toHaveLength(4);
+    expect(list.ever()).toBe(false);
+  });
+
+  it("browser Back from a listing returns to the List held after a budgeted search failed, never the budget panel; a retry then opens the Field with one pulse", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    let budgeted = 0;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.startsWith("/api/listings/MLS_")) return Promise.resolve(ok(A2_DETAIL));
+      if (!url.includes("targetBudget=")) return sampleApi(url);
+      budgeted += 1;
+      if (budgeted === 1) return SERVER_ERROR();
+      if (budgeted === 2) return gate.promise.then(SERVER_ERROR);
+      return Promise.resolve(ok(FIELD_500K));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderInView("/");
+    await screen.findByText("1 Reston Pkwy");
+    await user.type(screen.getByLabelText("Target budget (USD)"), "450000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(cards()).toHaveLength(12);
+
+    await user.click(within(cards()[0]).getByRole("link"));
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_A/A2");
+
+    const field = watchFor(".fit-plot");
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=450000"));
+    await waitFor(() => expect(screen.getByRole("list", { name: "Listings" })).toHaveClass("card-grid--busy"));
+    expect(cards()).toHaveLength(12);
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
+
+    await act(async () => gate.resolve());
+    await settled();
+    expect(screen.getByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(cards()).toHaveLength(12);
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(field.ever()).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
+  });
+
+  it("a Field that opened with the pulse does not pulse again when browser Back returns to it from a listing", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      url.startsWith("/api/listings/MLS_") ? Promise.resolve(ok(A2_DETAIL)) : url.includes("targetBudget=") ? Promise.resolve(ok(FIELD_500K)) : sampleApi(url),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderInView("/");
+    await screen.findByText("1 Reston Pkwy");
+    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
+
+    act(() => homeButtons()[0].focus());
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await settled();
+
+    expect(currentLocation()).toBe("/?targetBudget=500000");
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
+  });
+
+  it.each([
+    ["succeeds", (url: string) => sampleApi(url), null],
+    ...VIEW_FAILURES,
+  ] as Array<[string, (url: string) => Promise<Response>, RegExp | null]>)(
+    "browser Back from /?view=field to / shows the List at once, before its request answers, and keeps it when that request %s",
+    async (_case, answer, message) => {
+      const user = userEvent.setup();
+      const gate = deferred<void>();
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockImplementationOnce(sampleApi)
+          .mockImplementationOnce(sampleApi)
+          .mockImplementationOnce((url: string) => gate.promise.then(() => answer(url))),
+      );
+
+      const { container } = renderInView("/");
+      await screen.findByText("1 Reston Pkwy");
+      await user.click(screen.getByRole("button", { name: "Field" }));
+      await settled();
+      expect(currentLocation()).toBe("/?view=field");
+      expect(screen.getByText("Plot homes around your budget")).toBeInTheDocument();
+
+      const field = watchFor(".fit-plot");
+      await user.click(screen.getByRole("button", { name: "Browser back" }));
+      await waitFor(() => expect(currentLocation()).toBe("/"));
+      expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+      expect(cards()).toHaveLength(12);
+      expect(container.querySelector(".fit-plot")).toBeNull();
+
+      await act(async () => gate.resolve());
+      await settled();
+      expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+      expect(cards()).toHaveLength(12);
+      if (message === null) {
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByRole("alert")).toHaveTextContent(message);
+        expect(screen.getByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+      }
+      expect(currentLocation()).toBe("/");
+      expect(field.ever()).toBe(false);
+    },
+  );
+
+  it("does not pulse when a valid budget opens the Field over a List whose results already had a budget", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(page(SPRINGFIELD_500K.items)))
+        .mockResolvedValueOnce(badRequest(BUDGET_MESSAGE))
+        .mockResolvedValueOnce(ok(FIELD_500K)),
+    );
+
+    const { container } = renderInView("/?targetBudget=500000&view=list");
+    await waitFor(() => expect(cards()).toHaveLength(4));
+    await user.clear(screen.getByLabelText("Target budget (USD)"));
+    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(currentLocation()).toBe("/?targetBudget=abc");
+
+    await user.clear(screen.getByLabelText("Target budget (USD)"));
+    await user.type(screen.getByLabelText("Target budget (USD)"), "400000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(currentLocation()).toBe("/?targetBudget=400000");
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
+  });
+
+  it("browser Back from an explicit List to the default Field shows the Field at once and does not pulse; Forward returns to the List at once", async () => {
+    const user = userEvent.setup();
+    const back = deferred<void>();
+    const forward = deferred<void>();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(FIELD_500K))
+        .mockResolvedValueOnce(ok(page(SPRINGFIELD_500K.items)))
+        .mockImplementationOnce(() => back.promise.then(() => ok(FIELD_500K)))
+        .mockImplementationOnce(() => forward.promise.then(() => ok(page(SPRINGFIELD_500K.items)))),
+    );
+
+    const { container } = renderWithForward("/?targetBudget=500000");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.click(screen.getByRole("button", { name: "List" }));
+    await settled();
+    expect(currentLocation()).toBe("/?targetBudget=500000&view=list");
+    expect(cards()).toHaveLength(4);
+
+    const list = watchForList();
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000"));
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(container.querySelector(".fit-plot")).not.toBeNull();
+    expect(list.ever()).toBe(false);
+
+    await act(async () => back.resolve());
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Browser forward" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000&view=list"));
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(cards()).toHaveLength(4);
+    await act(async () => forward.resolve());
+    await settled();
+    expect(cards()).toHaveLength(4);
   });
 });
