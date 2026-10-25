@@ -208,6 +208,9 @@ select:focus-visible,
 }
 
 .blank__mirror {
+  /* Fixed, not absolute: a long hidden measuring span must not widen the page's
+     scrollable area (it only needs a width, not a place). */
+  position: fixed;
   visibility: hidden;
 }
 
@@ -217,8 +220,11 @@ select:focus-visible,
 
 .blank__input {
   min-width: 1.5ch;
-  max-width: min(100%, 80vw);
-  margin: 0;
+  /* Fallback for the JS clamp to the sentence's width: px-based, so it also
+     constrains the field's intrinsic size. */
+  max-width: calc(100vw - 5rem);
+  /* Cancels the caret slack in the width so punctuation hugs the word. */
+  margin: 0 -3px 0 0;
   padding: 0;
   font: inherit;
   font-style: italic;
@@ -245,6 +251,15 @@ select:focus-visible,
 
 .blank__input:focus-visible {
   outline-offset: 4px;
+}
+
+/* Line 2 sits in running small text: a tighter ring, and room beside it. */
+.sentence--minor .blank__input:focus-visible {
+  outline-offset: 2px;
+}
+
+.sentence--minor .blank {
+  margin-left: 4px;
 }
 
 .blank[data-invalid="true"] .blank__field::after {

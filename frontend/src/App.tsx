@@ -185,6 +185,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                 </div>
               ) : (
                 <ResultsIndex
+                  // A new search resets the rows (their photo carousels start at the first photo).
                   key={linkSearch}
                   listings={data.items}
                   firstRank={(data.page - 1) * data.pageSize + 1}

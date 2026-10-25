@@ -103,6 +103,11 @@ describe("result row text", () => {
     [800, "$800"],
     [1_200_000, "$1.2M"],
     [2_000_000, "$2M"],
+    [999_499, "$999k"],
+    [999_500, "$1M"],
+    [999_999, "$1M"],
+    [999.4, "$999"],
+    [999.5, "$1k"],
   ])("abbreviates a price gap of %d as %s", (amount, expected) => {
     expect(formatCompactMoney(amount)).toBe(expected);
   });

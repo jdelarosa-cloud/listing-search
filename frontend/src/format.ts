@@ -55,8 +55,9 @@ export function describeFit(score: number, breakdown: ScoreBreakdown): string {
 /** "$25k", "$800", "$1.2M": a price gap short enough for a one-line reason. */
 export function formatCompactMoney(amount: number): string {
   const value = Math.abs(amount);
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (value >= 1_000) return `$${Math.round(value / 1_000)}k`;
+  // Round to the shown precision first, so 999,500 reads "$1M" and not "$1000k".
+  if (Math.round(value / 1_000) >= 1_000) return `$${(Math.round(value / 100_000) / 10).toFixed(1).replace(/\.0$/, "")}M`;
+  if (value >= 999.5) return `$${Math.round(value / 1_000)}k`;
   return `$${Math.round(value)}`;
 }
 

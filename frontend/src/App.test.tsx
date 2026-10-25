@@ -706,7 +706,7 @@ describe("App results header, loading and empty states", () => {
     expect(within(cards()[1]).queryByText(/\/sq ft/)).not.toBeInTheDocument();
   });
 
-  it("sums up the results on screen in the header: how many homes, where and near what budget", async () => {
+  it("sums up the results on screen in the header: how many homes fit, and how they are sorted", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
 
@@ -770,6 +770,20 @@ describe("App results header, loading and empty states", () => {
     expect(currentLocation()).toBe("/?targetBudget=500000");
     expect(screen.getByLabelText("City")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
+  });
+
+  it("moves focus to the cleared blank after a ×, so keyboard users keep their place", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByRole("heading", { level: 2, name: "4 homes fit · sorted by fit" });
+
+    await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
+
+    expect(screen.getByLabelText("City")).toHaveFocus();
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
+    expect(screen.getByLabelText("City")).toHaveFocus();
   });
 
   it("clearing a blank from a later page starts again from page 1 with the other filters", async () => {

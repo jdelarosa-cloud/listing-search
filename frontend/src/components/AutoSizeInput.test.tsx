@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AutoSizeInput } from "./AutoSizeInput";
+import { AutoSizeInput, clampBlankWidth } from "./AutoSizeInput";
 
 // jsdom has no layout, so give the mirror span a width of 10px per character.
 function stubMirrorWidth() {
@@ -85,8 +85,63 @@ describe("AutoSizeInput", () => {
 
     await user.tab();
     expect(container.querySelector(".blank__display")).toHaveTextContent("$500,000");
-    expect(container.querySelector(".blank__mirror")).toHaveTextContent("$500,000");
+    expect(container.querySelector(".blank__mirror--display")).toHaveTextContent("$500,000");
     expect(input).toHaveValue("500000");
     expect(input).toHaveStyle({ width: "83px" });
+  });
+
+  it("keeps the same width focused and unfocused for a money value, using the wider of raw and formatted text", async () => {
+    stubMirrorWidth();
+    const user = userEvent.setup();
+    render(<Harness display="$500,000" />);
+    const input = screen.getByLabelText("City");
+
+    await user.type(input, "500000");
+    const focusedWidth = (input as HTMLElement).style.width;
+    await user.tab();
+    const blurredWidth = (input as HTMLElement).style.width;
+
+    expect(focusedWidth).toBe("83px");
+    expect(blurredWidth).toBe(focusedWidth);
+    await user.click(input);
+    expect((input as HTMLElement).style.width).toBe(focusedWidth);
+  });
+
+  it("clamps the width to the sentence's width less the × and its gap", async () => {
+    stubMirrorWidth();
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("sentence") ? 200 : 0;
+    });
+    const user = userEvent.setup();
+    render(
+      <p className="sentence">
+        <span className="blank">
+          <Harness />
+          <button type="button" className="blank__clear">
+            x
+          </button>
+        </span>
+      </p>,
+    );
+    const input = screen.getByLabelText("City");
+
+    await user.type(input, "x".repeat(50));
+
+    // 200 sentence - 0 (the stubbed × is 0 wide) - 4 ring room.
+    expect(input).toHaveStyle({ width: "196px" });
+  });
+});
+
+describe("clampBlankWidth", () => {
+  it.each([
+    [100, null, 103],
+    [100, 0, 103],
+    [100, 500, 103],
+    [100, 80, 80],
+    [100, 80.9, 80],
+    [1000, null, 640],
+    [1000, 900, 640],
+  ])("clamps a %d px text with %s px available to %d", (text, available, expected) => {
+    expect(clampBlankWidth(text, available)).toBe(expected);
   });
 });

@@ -63,7 +63,11 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
           onChange={(event) => onChange({ ...values, [name]: event.target.value })}
         />
         {filled && (
-          <button type="button" className="blank__clear" aria-label={`Remove filter: ${describeFilter(name, value)}`} onClick={() => onClear(name)}>
+          <button type="button" className="blank__clear" aria-label={`Remove filter: ${describeFilter(name, value)}`} onClick={() => {
+              onClear(name);
+              // The × unmounts with the filter; keep the user's place on its blank.
+              document.getElementById(name)?.focus();
+            }}>
             <span aria-hidden="true">×</span>
           </button>
         )}

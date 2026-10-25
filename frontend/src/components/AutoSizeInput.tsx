@@ -4,6 +4,20 @@ import type { FocusEvent, InputHTMLAttributes } from "react";
 /** Slack for the caret, so the last typed character is never clipped. */
 const CARET_SLACK_PX = 3;
 const MAX_WIDTH_PX = 640;
+/** Room kept for the focus ring (2 px offset + 2 px line) beyond the blank. */
+const RING_ROOM_PX = 4;
+
+/**
+ * The width a blank may take: its measured text plus the caret slack, never
+ * more than MAX_WIDTH_PX, and never more than `available` (the room the
+ * sentence has left once the × and its gap are set aside). `available` is null
+ * when the layout cannot be measured, and then only the fixed cap applies.
+ */
+export function clampBlankWidth(textWidth: number, available: number | null): number {
+  const wanted = Math.min(Math.ceil(textWidth) + CARET_SLACK_PX, MAX_WIDTH_PX);
+  if (available === null || available <= 0) return wanted;
+  return Math.max(0, Math.min(wanted, Math.floor(available)));
+}
 
 interface AutoSizeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "placeholder"> {
   value: string;
@@ -16,6 +30,18 @@ interface AutoSizeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
   display?: string;
 }
 
+/** Room for the blank inside its sentence: the sentence's width less the × and its gap. */
+function availableWidth(mirror: HTMLElement): number | null {
+  const sentence = mirror.closest(".sentence");
+  if (!sentence || sentence.clientWidth <= 0) return null;
+  const clear = mirror.closest(".blank")?.querySelector(".blank__clear");
+  let reserved = 0;
+  if (clear) {
+    reserved = clear.getBoundingClientRect().width + (parseFloat(getComputedStyle(clear).marginLeft) || 0);
+  }
+  return sentence.clientWidth - reserved - RING_ROOM_PX;
+}
+
 /**
  * A text input as wide as what it shows (or its placeholder when empty). A
  * hidden mirror span with the same font measures the text; `field-sizing` is
@@ -25,16 +51,20 @@ interface AutoSizeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 export function AutoSizeInput({ value, placeholder, display, style, onFocus, onBlur, ...rest }: AutoSizeInputProps) {
   const mirror = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState<number | null>(null);
+  const displayMirror = useRef<HTMLSpanElement>(null);
   const [focused, setFocused] = useState(false);
-  const overlay = !focused && value !== "" && display !== undefined && display !== value ? display : null;
-  const text = overlay ?? (value === "" ? placeholder : value);
+  const shownDisplay = value !== "" && display !== undefined && display !== value ? display : null;
+  const overlay = focused ? null : shownDisplay;
+  const text = value === "" ? placeholder : value;
 
   useLayoutEffect(() => {
     const element = mirror.current;
     if (!element) return;
     const measure = () => {
-      const measured = element.getBoundingClientRect().width;
-      setWidth(Math.min(Math.ceil(measured) + CARET_SLACK_PX, MAX_WIDTH_PX));
+      // The raw text and the formatted text are both measured and the wider one
+      // wins in both states, so focusing or blurring never moves the ×.
+      const measured = Math.max(element.getBoundingClientRect().width, displayMirror.current?.getBoundingClientRect().width ?? 0);
+      setWidth(clampBlankWidth(measured, availableWidth(element)));
     };
     measure();
     // Web fonts arrive after first paint and change every glyph width; a media
@@ -45,17 +75,26 @@ export function AutoSizeInput({ value, placeholder, display, style, onFocus, onB
     });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(element);
+    if (displayMirror.current) observer?.observe(displayMirror.current);
+    // A narrower or wider sentence changes how much room the blank has.
+    const sentence = element.closest(".sentence");
+    if (sentence) observer?.observe(sentence);
     return () => {
       cancelled = true;
       observer?.disconnect();
     };
-  }, [text]);
+  }, [text, shownDisplay]);
 
   return (
     <span className={overlay === null ? "blank__field" : "blank__field blank__field--display"}>
       <span className="blank__mirror" ref={mirror} aria-hidden="true">
         {text}
       </span>
+      {shownDisplay !== null && (
+        <span className="blank__mirror blank__mirror--display" ref={displayMirror} aria-hidden="true">
+          {shownDisplay}
+        </span>
+      )}
       {overlay !== null && (
         <span className="blank__display" aria-hidden="true">
           {overlay}
