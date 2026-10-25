@@ -84,7 +84,7 @@ cd backend
 pytest
 ```
 
-Frontend (100 tests: API client for search and single listing, search state in the URL,
+Frontend (110 tests: API client for search and single listing, search state in the URL,
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
@@ -303,6 +303,9 @@ score = 0.7 * budget_score + 0.3 * recency_score        (all three values in [0,
 | MLS_B:B8    | 527,500  | 08-30 (54 d) | 0.890  | 0.700   | **0.833** |
 | MLS_A:A1    | 450,000  | 08-29 (55 d) | 0.800  | 0.694   | **0.768** |
 | MLS_A:A4    | 610,000  | 09-03 (50 d) | 0.560  | 0.722   | **0.609** |
+
+The live app measures recency from today's UTC date, so its percentages drift down from this
+pinned table by roughly one point every six days (0.3 / 180 per day).
 
 A2 beats B8 although B8 is slightly closer in price? No: A2 is $25k off (budget 0.90) and
 B8 is $27.5k off (0.89), and A2 is 3 days newer, so it wins on both. A4 is the newest of

@@ -594,19 +594,36 @@ select:focus-visible {
   font-variation-settings: "SOFT" 50;
 }
 
+/*
+ * Wrap-safe dividers: every item draws a 1px line centred in the gap to its
+ * left, so an item that starts a wrapped line puts its line outside the row,
+ * where overflow: hidden clips it. When nothing wraps this looks exactly like
+ * "margin 0.625rem + 1px border + padding 0.625rem" between the items.
+ */
 .listing-card__facts {
+  --facts-gap: 0.625rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0;
+  column-gap: calc(var(--facts-gap) * 2 + 1px);
+  row-gap: 0.25rem;
+  overflow: hidden;
   margin: 0;
   font-size: 0.9375rem;
   font-weight: 600;
 }
 
-.listing-card__facts span + span {
-  margin-left: 0.625rem;
-  padding-left: 0.625rem;
-  border-left: 1px solid var(--sage);
+.listing-card__facts span {
+  position: relative;
+}
+
+.listing-card__facts span::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * (var(--facts-gap) + 1px));
+  width: 1px;
+  background: var(--sage);
 }
 
 .listing-card__address {

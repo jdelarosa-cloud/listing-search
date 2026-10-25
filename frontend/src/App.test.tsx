@@ -694,6 +694,51 @@ describe("App results header, loading and empty states", () => {
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Vienna&pageSize=5&page=1"));
   });
 
+  it("shows the requested size in Per page while the new page loads, and keeps it once the page arrives", async () => {
+    const user = userEvent.setup();
+    const wider = deferred<Response>();
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok(page([listing({})], { total: 30, totalPages: 3 }))).mockReturnValueOnce(wider.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    await screen.findByText("123 Main St");
+    expect(screen.getByLabelText("Per page")).toHaveValue("10");
+
+    await user.selectOptions(screen.getByLabelText("Per page"), "25");
+
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1"));
+    expect(screen.getByText("Loading listings…")).toBeInTheDocument();
+    expect(screen.getByLabelText("Per page")).toHaveValue("25");
+    expect(currentLocation()).toBe("/?pageSize=25");
+
+    wider.resolve(ok(page([listing({ address: "Wider page" })], { pageSize: 25, total: 30, totalPages: 2 })));
+    await screen.findByText("Wider page");
+    expect(screen.getByLabelText("Per page")).toHaveValue("25");
+    expect(screen.getByText("Showing 1–1 of 30 results · Page 1 of 2")).toBeInTheDocument();
+  });
+
+  it("keeps the requested size in Per page when that request is rejected, with the previous results still on screen", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page([listing({})])))
+      .mockResolvedValueOnce(badRequest([{ field: "pageSize", message: "pageSize must be at most 20" }]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    await screen.findByText("123 Main St");
+
+    await user.selectOptions(screen.getByLabelText("Per page"), "25");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("pageSize must be at most 20");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1");
+    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(screen.getByLabelText("Per page")).toHaveValue("25");
+    // The header still describes the results on screen, which came from the 10-per-page request.
+    expect(screen.getByText("123 Main St")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–1 of 1 results · Page 1 of 1")).toBeInTheDocument();
+  });
+
   it("shows six placeholder cards until the first results arrive, then dims the cards while a newer search loads", async () => {
     const user = userEvent.setup();
     const first = deferred<Response>();
@@ -783,6 +828,79 @@ describe("App results header, loading and empty states", () => {
     expect(currentLocation()).toBe("/?pageSize=25");
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+  });
+
+  it.each([
+    ["minPrice", "Min price (USD)", "/?minPrice=900000&city=Nowhere"],
+    ["maxPrice", "Max price (USD)", "/?maxPrice=1&city=Nowhere"],
+  ])("offers Widen price range when only %s is set, and it clears both price bounds", async (_field, label, path) => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp(path);
+    await screen.findByText("No homes match these filters");
+    expect(emptyStateButtons()).toEqual(["Clear city", "Widen price range", "Reset all filters"]);
+    expect(screen.getByLabelText(label)).not.toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "Widen price range" }));
+
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Nowhere&pageSize=10&page=1"));
+    expect(currentLocation()).toBe("/?city=Nowhere");
+    expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
+    expect(screen.getByLabelText("Max price (USD)")).toHaveValue("");
+    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]));
+  });
+
+  it("labels the header and chips from the search as sent: money text the API accepts is formatted, padded text is trimmed", async () => {
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    // "400000." and "+500000" pass the API's plain-decimal rule; "+" must be %2B in a query string.
+    renderApp("/?city=%20Reston%20&minPrice=400000.&targetBudget=%2B500000");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "7 homes in Reston near $500,000" })).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minPrice=400000.&city=Reston&targetBudget=%2B500000&pageSize=10&page=1");
+    const chips = within(screen.getByRole("list", { name: "Active filters" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual(["Remove filter: Reston", "Remove filter: Near $500,000", "Remove filter: From $400,000"]);
+    expect(chips[0]).toHaveTextContent(/^Reston×$/);
+  });
+
+  it("sums up an empty budget-only search as no homes near that budget, offering only a full reset", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([]))));
+
+    renderApp("/?targetBudget=500000");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "No homes near $500,000" })).toBeInTheDocument();
+    expect(screen.getByText("0 results · Page 1 of 1")).toBeInTheDocument();
+    expect(emptyStateButtons()).toEqual(["Reset all filters"]);
+  });
+
+  it("a chip clicked after a rejected search drops the rejected typed value: it re-sends the search on screen minus that filter and clears the alert", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      new URL(url, "http://localhost").searchParams.get("minPrice") === "abc"
+        ? Promise.resolve(badRequest([{ field: "minPrice", message: "minPrice must be a number" }]))
+        : sampleApi(url),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Reston&targetBudget=500000");
+    await screen.findByRole("heading", { level: 2, name: "7 homes in Reston near $500,000" });
+    await user.type(screen.getByLabelText("Min price (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByRole("alert");
+
+    await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "7 homes in Reston" })).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=10&page=1");
+    expect(currentLocation()).toBe("/?city=Reston");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // The form follows the search that was sent, so the rejected "abc" is gone.
+    expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+    expect(screen.getByLabelText("City")).toHaveValue("Reston");
   });
 
   it("offers Go to page 1 on a page past the last one, with the same filters", async () => {

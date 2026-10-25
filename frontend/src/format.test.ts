@@ -33,6 +33,17 @@ describe("format helpers", () => {
     expect([formatPercent(0.845), formatPercent(1), formatPercent(0)]).toEqual(["85%", "100%", "0%"]);
   });
 
+  // Math.round works on score * 100 in floating point: 0.005 * 100 is exactly 0.5 and
+  // rounds up, 0.995 * 100 is exactly 99.5 and rounds up, but 0.145 * 100 is
+  // 14.499999999999998, so it rounds down to 14%. Pinned so a change shows up here.
+  it.each([
+    [0.005, "1%"],
+    [0.995, "100%"],
+    [0.145, "14%"],
+  ])("rounds the percent at the edge %f to %s", (score, percent) => {
+    expect(formatPercent(score)).toBe(percent);
+  });
+
   it("keeps the exact score and breakdown for the badge tooltip", () => {
     expect(describeMatch(0.845, { budget: 0.9, recency: 0.7166666666666667 })).toBe("Match 0.845: budget 0.900, recency 0.717");
     expect(describeMatch(0.7, { budget: null, recency: 0.7 })).toBe("Match 0.700: budget n/a (no target budget), recency 0.700");
@@ -40,6 +51,8 @@ describe("format helpers", () => {
 
   it("gives the price per square foot in whole dollars, or nothing without a size", () => {
     expect(formatPricePerSqft(525000, 1450)).toBe("$362/sq ft");
+    // 469.41… rounds down.
+    expect(formatPricePerSqft(399000, 850)).toBe("$469/sq ft");
     expect(formatPricePerSqft(525000, 0)).toBeNull();
   });
 

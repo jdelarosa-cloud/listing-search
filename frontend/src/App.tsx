@@ -152,7 +152,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
 
         {data && dataRequest && (
           <>
-            <ResultsHeader result={data} request={dataRequest} onSearch={searchWith} onPageSizeChange={handlePageSizeChange}>
+            <ResultsHeader result={data} request={dataRequest} pageSize={form.pageSize} onSearch={searchWith} onPageSizeChange={handlePageSizeChange}>
               <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
             </ResultsHeader>
             {data.total === 0 ? (

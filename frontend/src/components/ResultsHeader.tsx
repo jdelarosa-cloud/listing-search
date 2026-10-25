@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import type { SearchFormValues, SearchRequest, SearchResponse } from "../api/types";
 import { formatMoneyText, plural } from "../format";
 import { FILTER_FIELDS, PAGE_SIZE_OPTIONS } from "../searchState";
-import { describeRange } from "./Pagination";
 
 type FilterField = (typeof FILTER_FIELDS)[number];
 
@@ -20,10 +19,24 @@ interface ResultsHeaderProps {
   result: SearchResponse;
   /** The request that produced `result`: the header describes what is on screen, not what is typed. */
   request: SearchRequest;
+  /**
+   * The page size the user last asked for (the form's), not `request.pageSize`:
+   * the select must show the new size while that page loads and if it fails.
+   */
+  pageSize: string;
   onSearch: (changes: Partial<SearchFormValues>) => void;
   onPageSizeChange: (pageSize: string) => void;
   /** The pagination controls, laid out alongside the page size. */
   children?: ReactNode;
+}
+
+/** "Showing 1–10 of 25 results"; "0 of 4 results on this page" past the last page. */
+function describeRange(result: SearchResponse): string {
+  if (result.total === 0) return "0 results";
+  if (result.items.length === 0) return `0 of ${result.total} results on this page`;
+  const first = (result.page - 1) * result.pageSize + 1;
+  const last = first + result.items.length - 1;
+  return `Showing ${first}–${last} of ${result.total} results`;
 }
 
 /** "4 homes in Springfield near $500,000"; "No homes in Nowhere". */
@@ -36,7 +49,7 @@ function describeResults(total: number, request: SearchRequest): string {
   return sentence;
 }
 
-export function ResultsHeader({ result, request, onSearch, onPageSizeChange, children }: ResultsHeaderProps) {
+export function ResultsHeader({ result, request, pageSize, onSearch, onPageSizeChange, children }: ResultsHeaderProps) {
   const chips = CHIP_LABELS.flatMap(([field, label]) => {
     const value = request[field].trim();
     return value === "" ? [] : [{ field, label: label(value) }];
@@ -68,7 +81,7 @@ export function ResultsHeader({ result, request, onSearch, onPageSizeChange, chi
         <div className="results-header__controls">
           <div className="page-size">
             <label htmlFor="pageSize">Per page</label>
-            <select id="pageSize" name="pageSize" value={request.pageSize} onChange={(event) => onPageSizeChange(event.target.value)}>
+            <select id="pageSize" name="pageSize" value={pageSize} onChange={(event) => onPageSizeChange(event.target.value)}>
               {PAGE_SIZE_OPTIONS.map((option) => (
                 <option key={option} value={option}>
                   {option}
