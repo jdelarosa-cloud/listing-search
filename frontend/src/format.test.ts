@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addressInitials,
   daysBetween,
+  describePreviousHomes,
   describeFacts,
   describeFit,
   describeListed,
@@ -130,5 +131,13 @@ describe("result row text", () => {
   it("joins the facts of a row, leaving out the price per square foot when the size is unknown", () => {
     expect(describeFacts({ bedrooms: 3, bathrooms: 2, sqft: 1450, price: 525000 })).toBe("3 bd · 2 ba · 1,450 sq ft · $362/sq ft");
     expect(describeFacts({ bedrooms: 1, bathrooms: 1.5, sqft: 0, price: 525000 })).toBe("1 bd · 1.5 ba · 0 sq ft");
+  });
+
+  it("says how many homes kept from the previous search are shown, and which, never passing a page off as every match", () => {
+    expect(describePreviousHomes(4, 1, 4)).toBe("Showing the 4 homes from your previous search");
+    expect(describePreviousHomes(1, 1, 1)).toBe("Showing the 1 home from your previous search");
+    expect(describePreviousHomes(10, 11, 25)).toBe("Showing the 10 homes from your previous search, ranked 11–20 of 25");
+    expect(describePreviousHomes(5, 1196, 1200)).toBe("Showing the 5 homes from your previous search, ranked 1,196–1,200 of 1,200");
+    expect(describePreviousHomes(1, 11, 11)).toBe("Showing the 1 home from your previous search, ranked 11 of 11");
   });
 });

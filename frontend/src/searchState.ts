@@ -1,4 +1,4 @@
-import type { SearchFormValues, SearchRequest } from "./api/types";
+import type { SearchFormValues, SearchRequest, SearchResponse } from "./api/types";
 import { formatMoneyText } from "./format";
 
 export const DEFAULT_PAGE_SIZE = "10";
@@ -51,6 +51,26 @@ export function fieldRequest(request: SearchRequest): SearchRequest {
 
 export function isFieldRequest(request: SearchRequest): boolean {
   return request.pageSize === FIELD_PAGE_SIZE;
+}
+
+/**
+ * The List page `request` asks for, cut from a Field response for the same filters. The API ranks the whole
+ * match set before it pages, so a Field response is the first FIELD_PAGE_SIZE homes of the same ranked list and
+ * page N of the List is exactly its N-th slice. Null when that page needs homes past the ones the response holds.
+ */
+export function listPageFromField(response: SearchResponse, request: SearchRequest): SearchResponse | null {
+  const pageSize = Number(request.pageSize);
+  const start = (request.page - 1) * pageSize;
+  const end = Math.min(start + pageSize, response.total);
+  if (start < response.total && end > response.items.length) return null;
+  return {
+    items: response.items.slice(start, end),
+    total: response.total,
+    page: request.page,
+    pageSize,
+    totalPages: Math.ceil(response.total / pageSize),
+    referenceDate: response.referenceDate,
+  };
 }
 
 /** The filters alone (no view, page or page size): two searches with the same key match the same homes. */

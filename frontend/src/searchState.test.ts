@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { EMPTY_FORM, fieldRequest, filterKey, formFromRequest, isFieldRequest, requestFromSearchParams, searchParamsFromRequest, viewFromSearchParams } from "./searchState";
+import type { ListingResult, SearchResponse } from "./api/types";
+import {
+  EMPTY_FORM,
+  fieldRequest,
+  filterKey,
+  formFromRequest,
+  isFieldRequest,
+  listPageFromField,
+  requestFromSearchParams,
+  searchParamsFromRequest,
+  viewFromSearchParams,
+} from "./searchState";
 
 describe("search state in the URL", () => {
   it("writes the default search as an empty query string", () => {
@@ -59,5 +70,30 @@ describe("search state in the URL", () => {
   it("keys a search by its filters alone", () => {
     expect(filterKey({ ...EMPTY_FORM, city: "Reston", pageSize: "50", page: 4 })).toBe(filterKey({ ...EMPTY_FORM, city: "Reston", page: 1 }));
     expect(filterKey({ ...EMPTY_FORM, city: "Reston", page: 1 })).not.toBe(filterKey({ ...EMPTY_FORM, city: "Vienna", page: 1 }));
+  });
+
+  it("cuts a List page out of a Field response: the same ranked homes, sliced as the API pages them", () => {
+    const homes = Array.from({ length: 12 }, (_, index) => ({ key: `MLS_A:H${index + 1}` }) as ListingResult);
+    const field: SearchResponse = { items: homes, total: 12, page: 1, pageSize: 100, totalPages: 1, referenceDate: "2026-10-23" };
+
+    expect(listPageFromField(field, { ...EMPTY_FORM, pageSize: "5", page: 3 })).toEqual({
+      items: homes.slice(10, 12),
+      total: 12,
+      page: 3,
+      pageSize: 5,
+      totalPages: 3,
+      referenceDate: "2026-10-23",
+    });
+    // Past the last page there are honestly no homes, as the API would say.
+    expect(listPageFromField(field, { ...EMPTY_FORM, pageSize: "5", page: 4 })?.items).toEqual([]);
+  });
+
+  it("gives no List page that needs homes past the hundred a Field response holds", () => {
+    const homes = Array.from({ length: 100 }, (_, index) => ({ key: `MLS_A:H${index + 1}` }) as ListingResult);
+    const field: SearchResponse = { items: homes, total: 140, page: 1, pageSize: 100, totalPages: 2, referenceDate: "2026-10-23" };
+
+    expect(listPageFromField(field, { ...EMPTY_FORM, pageSize: "50", page: 2 })?.items).toEqual(homes.slice(50, 100));
+    expect(listPageFromField(field, { ...EMPTY_FORM, pageSize: "50", page: 3 })).toBeNull();
+    expect(listPageFromField(field, { ...EMPTY_FORM, pageSize: "50", page: 4 })?.items).toEqual([]);
   });
 });

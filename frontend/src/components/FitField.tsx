@@ -4,12 +4,12 @@ import { useNavigate } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
 import { budgetDelta, nudgeOverlaps, placeByBudget, priceScale, xForPrice, yForDays } from "../fitGeometry";
-import { daysBetween, describeListed, formatPercent, formatPrice, listingPath } from "../format";
+import { daysBetween, describeListed, describePreviousHomes, formatPercent, formatPrice, listingPath } from "../format";
+import { useElementSize } from "../hooks/useElementSize";
 import { FitBackdrop, type PlotMargin, type PriceTick } from "./FitBackdrop";
 import { FocusCard } from "./FocusCard";
 
 const MARGIN: PlotMargin = { top: 24, right: 12, bottom: 30, left: 12 };
-const HOME_RADIUS = 12;
 const GLIDE_MS = 400;
 const FALLBACK_SIZE = { width: 640, height: 427 };
 
@@ -18,6 +18,11 @@ interface FitFieldProps {
   listings: ListingResult[];
   /** How many homes matched, which can exceed the 100 plotted. */
   total: number;
+  /**
+   * Set when the homes are the List page kept from the previous search (the Field's own request failed): the
+   * rank of its first home. The summary then says how many homes are plotted and which, never "all of them".
+   */
+  firstRank?: number | null;
   referenceDate: string;
   /** The parsed target budget the scores used; null when the search had none. */
   budget: number | null;
@@ -26,25 +31,12 @@ interface FitFieldProps {
   busy: boolean;
 }
 
-function useElementSize<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [size, setSize] = useState(FALLBACK_SIZE);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const read = () => {
-      const { width, height } = element.getBoundingClientRect();
-      if (width > 0 && height > 0) {
-        setSize((previous) => (Math.round(previous.width) === Math.round(width) && Math.round(previous.height) === Math.round(height) ? previous : { width, height }));
-      }
-    };
-    read();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(read);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, size] as const;
+/** Where a home was put: fractions of the plot, plus its overlap nudge in px. */
+interface Placed {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
 }
 
 function homeName(listing: ListingResult, budget: number | null, days: number): string {
@@ -57,17 +49,21 @@ function homeName(listing: ListingResult, budget: number | null, days: number): 
   return parts.join(", ");
 }
 
-function summary(listings: ListingResult[], total: number, budget: number | null): string {
+function summary(listings: ListingResult[], total: number, budget: number | null, firstRank: number | null): string {
   const best = listings[0];
   const count = listings.length;
-  const plotted = total > count ? `${count} of ${total} homes` : `${count} ${count === 1 ? "home" : "homes"}`;
   const against = budget === null ? "by price" : `by price against your ${formatPrice(budget)} budget`;
-  return `${plotted} plotted ${against} and by days listed. Best fit: ${best.address}, ${formatPercent(best.relevanceScore)}.`;
+  const bestFit = `${best.address}, ${formatPercent(best.relevanceScore)}`;
+  if (firstRank !== null) {
+    return `${describePreviousHomes(count, firstRank, total)}, plotted ${against} and by days listed. ${count < total ? "Best fit shown" : "Best fit"}: ${bestFit}.`;
+  }
+  const plotted = total > count ? `${count} of ${total} homes` : `${count} ${count === 1 ? "home" : "homes"}`;
+  return `${plotted} plotted ${against} and by days listed. Best fit: ${bestFit}.`;
 }
 
-export function FitField({ listings, total, referenceDate, budget, linkSearch, busy }: FitFieldProps) {
+export function FitField({ listings, total, firstRank = null, referenceDate, budget, linkSearch, busy }: FitFieldProps) {
   const navigate = useNavigate();
-  const [plotRef, size] = useElementSize<HTMLDivElement>();
+  const [plotRef, size] = useElementSize<HTMLDivElement>(FALLBACK_SIZE);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   // A touch tap focuses (and so selects) before its click, so what the tap found is noted when it lands.
@@ -108,31 +104,55 @@ export function FitField({ listings, total, referenceDate, budget, linkSearch, b
     return { homes: placed.map((home) => ({ ...home, nudge: nudges.get(home.listing.key)! })), ticks: priceTicks };
   }, [listings, referenceDate, budget, plotWidth, plotHeight]);
 
-  // React moves a reordered home's button in the DOM, which cancels a CSS transition on it, so
-  // the glide (and the fade-in of new homes) is run as a Web Animation from where each home was.
-  const lastPlaced = useRef(new Map<string, { x: number; y: number; dx: number; dy: number }>());
+  // React moves a reordered home's button in the DOM, which cancels a CSS transition on it, so the glide
+  // (and the fade-in of new homes) is run as a Web Animation. A home is placed by left / top with no
+  // transform at rest, so its glide is a transform from its old offset to none.
+  const lastPlaced = useRef(new Map<string, Placed>());
+  const glides = useRef(new Map<string, Animation>());
   useLayoutEffect(() => {
     const previous = lastPlaced.current;
-    const next = new Map<string, { x: number; y: number; dx: number; dy: number }>();
+    const next = new Map<string, Placed>(homes.map((home) => [home.listing.key, { x: home.x, y: home.y, dx: home.nudge.dx, dy: home.nudge.dy }]));
+    // A glide still running when the homes move again is replaced, and the new one starts where the home is
+    // on screen: how far along the running glide had carried it is read (all homes at once, before any glide
+    // is cancelled, so the page lays out twice, not twice per home) and added to its old place.
+    const inFlight = new Map<string, { x: number; y: number }>();
+    const elements = new Map(homes.map((home, index) => [home.listing.key, buttons.current[index]]));
+    const interrupted = [...glides.current].map(([key, glide]) => ({ key, glide, element: elements.get(key), shown: elements.get(key)?.getBoundingClientRect() }));
+    for (const { glide } of interrupted) glide.cancel();
+    for (const { key, element, shown } of interrupted) {
+      const settled = element?.getBoundingClientRect();
+      if (shown && settled) inFlight.set(key, { x: shown.left - settled.left, y: shown.top - settled.top });
+    }
+    glides.current.clear();
+    lastPlaced.current = next;
+
     const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    homes.forEach((home, index) => {
-      const element = buttons.current[index];
-      const key = home.listing.key;
-      const now = { x: home.x, y: home.y, dx: home.nudge.dx, dy: home.nudge.dy };
-      next.set(key, now);
-      if (calm || !element || typeof element.animate !== "function") return;
+    if (calm) return;
+    // A home's centre in the plot, in px, at the plot's current size (so a resize alone glides nothing).
+    const at = (point: Placed) => ({ x: point.x * plotWidth + point.dx, y: point.y * plotHeight + point.dy });
+    for (const [key, now] of next) {
+      const element = elements.get(key);
+      if (!element || typeof element.animate !== "function") continue;
       const before = previous.get(key);
       if (!before) {
         element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "ease" });
-        return;
+        continue;
       }
-      const at = (point: typeof now) => ({ x: point.x * plotWidth - HOME_RADIUS + point.dx, y: point.y * plotHeight - HOME_RADIUS + point.dy });
       const from = at(before);
       const to = at(now);
-      if (Math.hypot(from.x - to.x, from.y - to.y) < 0.5) return;
-      element.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${to.x}px, ${to.y}px)` }], { duration: GLIDE_MS, easing: "ease" });
-    });
-    lastPlaced.current = next;
+      const carried = inFlight.get(key) ?? { x: 0, y: 0 };
+      const offset = { x: from.x + carried.x - to.x, y: from.y + carried.y - to.y };
+      if (Math.hypot(offset.x, offset.y) < 0.5) continue;
+      const glide = element.animate([{ transform: `translate(${offset.x}px, ${offset.y}px)` }, { transform: "translate(0px, 0px)" }], {
+        duration: GLIDE_MS,
+        easing: "ease",
+      });
+      if (!glide) continue;
+      glides.current.set(key, glide);
+      glide.onfinish = () => {
+        if (glides.current.get(key) === glide) glides.current.delete(key);
+      };
+    }
   }, [homes, plotWidth, plotHeight]);
 
   const selectedIndex = Math.max(
@@ -184,7 +204,7 @@ export function FitField({ listings, total, referenceDate, budget, linkSearch, b
 
   return (
     <div className="fit-field">
-      {selected && <p className="visually-hidden">{summary(listings, total, budget)}</p>}
+      {selected && <p className="visually-hidden">{summary(listings, total, budget, firstRank)}</p>}
       <div className="fit-field__layout">
         <div className={busy ? "fit-plot fit-plot--busy" : "fit-plot"} ref={plotRef}>
           <svg className="fit-plot__svg" viewBox={`0 0 ${size.width} ${size.height}`} aria-hidden="true" focusable="false">

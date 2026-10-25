@@ -5,7 +5,7 @@ import type { SearchFormValues, SearchRequest } from "./api/types";
 import { EmptyResults } from "./components/EmptyResults";
 import { FitField } from "./components/FitField";
 import { Pagination } from "./components/Pagination";
-import { ResultsHeader } from "./components/ResultsHeader";
+import { ResultsHeader, type ResultShape } from "./components/ResultsHeader";
 import { ResultsIndex } from "./components/ResultsIndex";
 import { ResultsSkeleton } from "./components/ResultsSkeleton";
 import { SearchSentence } from "./components/SearchSentence";
@@ -18,6 +18,7 @@ import {
   filterKey,
   formFromRequest,
   isFieldRequest,
+  listPageFromField,
   type FilterField,
   requestFromSearchParams,
   searchParamsFromRequest,
@@ -140,16 +141,26 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
 
   const busy = status === "loading";
   const fieldErrors = groupFieldErrors(error);
+  const urlRequest = requestFromSearchParams(searchParams);
   const dataIsField = dataRequest !== null && isFieldRequest(dataRequest);
   // The request that produced a Field response is not a List request (page size 100 is no List option),
   // so List paging comes from the URL, which Field view leaves as the user had it.
   const listRequest: SearchRequest | null =
-    dataRequest && dataIsField ? { ...dataRequest, page: requestFromSearchParams(searchParams).page, pageSize: requestFromSearchParams(searchParams).pageSize } : dataRequest;
+    dataRequest && dataIsField ? { ...dataRequest, page: urlRequest.page, pageSize: urlRequest.pageSize } : dataRequest;
   const linkSearch = listRequest ? searchParamsFromRequest(listRequest, view).toString() : "";
   // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
-  const targetBudget = parseBudget((dataRequest ?? requestFromSearchParams(searchParams)).targetBudget);
-  // While a response of the other view's shape is still on screen, its rows would be the wrong ones.
-  const dataMatchesView = dataIsField === (view === "field");
+  const targetBudget = parseBudget((dataRequest ?? urlRequest).targetBudget);
+
+  // Just after a switch, and for good if the new view's own request fails, the response on screen has the
+  // other view's shape. The List cuts its page out of a Field response (the same ranked homes, so the rows are
+  // exact), or gets null when that page lies past the homes the response holds. The Field plots a List page
+  // only once its own request has failed, and says how many homes that is; while it loads, the plot is empty.
+  const listPage = view !== "list" || !data ? null : dataIsField && listRequest ? listPageFromField(data, listRequest) : data;
+  const fieldPlotsListPage = view === "field" && data !== null && !dataIsField && !busy;
+  const resultShape: ResultShape =
+    view === "list" ? (listPage ? "view" : "other") : dataIsField ? "view" : fieldPlotsListPage ? "previous" : "other";
+  // The alert's note promises results below; on the one path with none to show, it is left out.
+  const previousOnScreen = data !== null && !(view === "list" && listPage === null);
 
   return (
     <>
@@ -176,14 +187,14 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                   <li key={`${detail.field}:${detail.message}`}>{detail.message}</li>
                 ))}
               </ul>
-              {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
+              {previousOnScreen && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
             </div>
           )}
 
           {error?.kind === "request" && (
             <div className="alert alert--error" role="alert">
               <p>{error.message}</p>
-              {data && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
+              {previousOnScreen && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}
             </div>
           )}
         </section>
@@ -196,29 +207,40 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
           {data && dataRequest && (
             <>
               <ResultsHeader
-                result={data}
+                result={listPage ?? data}
                 pageSize={form.pageSize}
                 onPageSizeChange={handlePageSizeChange}
                 view={view}
-                dataMatchesView={dataMatchesView}
+                resultShape={resultShape}
                 onViewChange={handleViewChange}
               >
-                <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
+                {listPage && <Pagination result={listPage} busy={busy} onPageChange={handlePageChange} />}
               </ResultsHeader>
               {data.total === 0 ? (
                 <EmptyResults request={dataRequest} onSearch={searchWith} />
               ) : view === "field" ? (
                 <FitField
-                  listings={dataMatchesView ? data.items : []}
+                  listings={dataIsField || fieldPlotsListPage ? data.items : []}
                   total={data.total}
+                  firstRank={fieldPlotsListPage ? (data.page - 1) * data.pageSize + 1 : null}
                   referenceDate={data.referenceDate}
                   budget={targetBudget}
                   linkSearch={linkSearch}
                   busy={busy}
                 />
-              ) : !dataMatchesView ? (
-                <ResultsSkeleton />
-              ) : data.items.length === 0 ? (
+              ) : !listPage ? (
+                // The page lies past the homes the Field response holds, so there is nothing exact to show.
+                !busy && (
+                  <div className="empty-state">
+                    <h2>Page {listRequest?.page} could not be loaded.</h2>
+                    <div className="empty-state__actions">
+                      <button type="button" className="button button--outline" onClick={() => handlePageChange(1)}>
+                        Go to page 1
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : listPage.items.length === 0 ? (
                 <div className="empty-state">
                   <h2>This page is past the last page of results.</h2>
                   <div className="empty-state__actions">
@@ -231,9 +253,9 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                 <ResultsIndex
                   // A new search resets the rows (their photo carousels start at the first photo).
                   key={linkSearch}
-                  listings={data.items}
-                  firstRank={(data.page - 1) * data.pageSize + 1}
-                  referenceDate={data.referenceDate}
+                  listings={listPage.items}
+                  firstRank={(listPage.page - 1) * listPage.pageSize + 1}
+                  referenceDate={listPage.referenceDate}
                   targetBudget={targetBudget}
                   linkSearch={linkSearch}
                   busy={busy}

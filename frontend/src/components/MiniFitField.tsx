@@ -1,11 +1,16 @@
 import type { ListingDetailResponse } from "../api/types";
 import { budgetDelta, placeByBudget, yForDays } from "../fitGeometry";
 import { daysBetween, describeListed, formatPrice } from "../format";
+import { useElementSize } from "../hooks/useElementSize";
 import { FitBackdrop, type PlotMargin } from "./FitBackdrop";
 
-const WIDTH = 320;
-const HEIGHT = 210;
-const MARGIN: PlotMargin = { top: 24, right: 12, bottom: 30, left: 12 };
+const FALLBACK_SIZE = { width: 320, height: 210 };
+// The plot spans the full width, so its edges line up with the card's text (a home on an edge overflows into the
+// card's padding); labels sit above and below it.
+const MARGIN: PlotMargin = { top: 24, right: 0, bottom: 30, left: 0 };
+// Matches `.mini-field .fit-text`. The drawing is sized to the rendered width (1 unit = 1 px), so this is the
+// size the text is read at.
+const TEXT_SIZE = 12;
 
 function describePosition(price: number, budget: number | null, days: number): string {
   const listed = describeListed(days);
@@ -17,10 +22,14 @@ function describePosition(price: number, budget: number | null, days: number): s
 
 /** The same field as the results page, with only this home plotted; a picture, not a control. */
 export function MiniFitField({ listing }: { listing: ListingDetailResponse }) {
+  const [svgRef, size] = useElementSize<SVGSVGElement>(FALLBACK_SIZE);
+  const width = size.width;
+  // Never shorter than the 210 px original, so the age labels keep their spacing on a narrow card.
+  const height = Math.max(FALLBACK_SIZE.height, Math.round((width * FALLBACK_SIZE.height) / FALLBACK_SIZE.width));
   const budget = listing.scoreBreakdown.budget === null ? null : listing.targetBudget;
   const days = daysBetween(listing.listedDate, listing.referenceDate);
-  const plotWidth = WIDTH - MARGIN.left - MARGIN.right;
-  const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
+  const plotWidth = width - MARGIN.left - MARGIN.right;
+  const plotHeight = height - MARGIN.top - MARGIN.bottom;
   const delta = budget === null ? null : budgetDelta(listing.price, budget);
   const placement = delta === null ? { x: 0.5, y: yForDays(days), offEdge: null } : placeByBudget(delta, days);
   const cx = MARGIN.left + placement.x * plotWidth;
@@ -28,8 +37,8 @@ export function MiniFitField({ listing }: { listing: ListingDetailResponse }) {
   const tone = delta === null ? "none" : delta < 0 ? "under" : delta > 0 ? "over" : "exact";
 
   return (
-    <svg className="mini-field" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={describePosition(listing.price, budget, days)}>
-      <FitBackdrop width={WIDTH} height={HEIGHT} margin={MARGIN} budget={budget} />
+    <svg ref={svgRef} className="mini-field" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={describePosition(listing.price, budget, days)}>
+      <FitBackdrop width={width} height={height} margin={MARGIN} budget={budget} textSize={TEXT_SIZE} />
       {budget === null && <line className="fit-grid" x1={cx} x2={cx} y1={MARGIN.top} y2={MARGIN.top + plotHeight} />}
       <circle className={`fit-dot fit-dot--${tone}`} cx={cx} cy={cy} r={7} />
       {placement.offEdge && (

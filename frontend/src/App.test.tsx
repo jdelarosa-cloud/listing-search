@@ -1700,4 +1700,336 @@ describe("App fit field motion", () => {
 
     expect(animate).not.toHaveBeenCalled();
   });
+  it("restarts a glide that is still running from where the home is on screen, cancelling the old one", async () => {
+    const running = new Set<Element>();
+    const glides: Array<{ element: HTMLElement; from: string; cancel: ReturnType<typeof vi.fn> }> = [];
+    Object.defineProperty(HTMLElement.prototype, "animate", {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, frames: Keyframe[]) {
+        if (!("transform" in frames[0])) return { cancel() {}, onfinish: null };
+        const cancel = vi.fn(() => running.delete(this));
+        running.add(this);
+        glides.push({ element: this, from: String(frames[0].transform), cancel });
+        return { cancel, onfinish: null };
+      },
+    });
+    // Mid-glide, a home is drawn 7 px right of and 3 px below the place its button is given.
+    const measure = Element.prototype.getBoundingClientRect;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (!running.has(this)) return measure.call(this);
+      return { left: 7, top: 3, right: 7, bottom: 3, x: 7, y: 3, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      // The plot keeps its 640 x 427 fallback size here: 616 x 373 px inside the margins.
+      const place = (button: Element): [number, number] => {
+        const style = (button as HTMLElement).style;
+        return [
+          Number(style.getPropertyValue("--x")) * 616 + parseFloat(style.getPropertyValue("--nx")),
+          Number(style.getPropertyValue("--y")) * 373 + parseFloat(style.getPropertyValue("--ny")),
+        ];
+      };
+
+      await setBudgetOnField();
+      const first = [...glides];
+      expect(first.length).toBeGreaterThan(0);
+      const before = new Map(homeButtons().map((button) => [button, place(button)]));
+
+      // A new budget lands while those glides still run.
+      const user = userEvent.setup();
+      await user.clear(screen.getByLabelText("Target budget (USD)"));
+      await user.type(screen.getByLabelText("Target budget (USD)"), "450000");
+      await user.click(screen.getByRole("button", { name: "Find homes" }));
+      await waitFor(() => expect(glides.length).toBeGreaterThan(first.length));
+
+      for (const glide of first) expect(glide.cancel).toHaveBeenCalledTimes(1);
+      for (const glide of glides.slice(first.length)) {
+        const [x0, y0] = before.get(glide.element)!;
+        const [x1, y1] = place(glide.element);
+        const [, fromX, fromY] = /^translate\((-?[\d.]+)px, (-?[\d.]+)px\)$/.exec(glide.from)!.map(Number);
+        expect(fromX).toBeCloseTo(x0 + 7 - x1, 0);
+        expect(fromY).toBeCloseTo(y0 + 3 - y1, 0);
+      }
+    } finally {
+      rect.mockRestore();
+    }
+  });
+});
+
+const PREVIOUS_NOTE = "The results below are from your previous search.";
+
+/** What can go wrong with the request right after a view switch: the API unreachable, or a 400. */
+const FAILURES: Array<[string, () => Promise<Response>, RegExp]> = [
+  ["the request fails", () => Promise.reject(new TypeError("Failed to fetch")), /backend is running/],
+  ["the API rejects it", () => Promise.resolve(badRequest([{ field: "keyword", message: "keyword must be at most 100 characters" }])), /keyword must be at most 100 characters/],
+];
+
+function rowText(selector: string): Array<string | null | undefined> {
+  return cards().map((card) => card.querySelector(selector)?.textContent);
+}
+
+const RESTON_1_TO_5 = ["1 Reston Pkwy", "2 Reston Pkwy", "3 Reston Pkwy", "4 Reston Pkwy", "5 Reston Pkwy"];
+
+describe("App view switch whose request fails", () => {
+  it.each(FAILURES)("Field to List, when %s: the List shows its page cut from the plotted homes, with the note, and no skeleton", async (_case, failure, message) => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page(SAMPLE_HOMES, { pageSize: 100 })))
+      .mockImplementationOnce(() => gate.promise.then(failure))
+      .mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderApp("/?pageSize=5&page=2", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=5&page=2");
+    // While the List's own page loads, it already shows that page, cut from the plotted homes and dimmed.
+    expect(rowText(".listing-row__address")).toEqual(RESTON_1_TO_5);
+    expect(screen.getByRole("list", { name: "Listings" })).toHaveClass("index-list--busy");
+    expect(container.querySelector(".index-list--skeleton")).toBeNull();
+
+    await act(async () => gate.resolve());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(currentLocation()).toBe("/?pageSize=5&page=2&view=list");
+    expect(rowText(".listing-row__address")).toEqual(RESTON_1_TO_5);
+    expect(rowText(".listing-row__no")).toEqual(["06", "07", "08", "09", "10"]);
+    expect(screen.getByText("Showing 6–10 of 12 results · Page 2 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Listings" })).not.toHaveClass("index-list--busy");
+    expect(container.querySelector(".index-list--skeleton")).toBeNull();
+    expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument();
+
+    // Previous / Next page from that page, not from the Field's single page.
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("Showing 11–12 of 12 results · Page 3 of 3");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=5&page=3");
+  });
+
+  it.each(FAILURES)("List to Field, when %s: the field plots the List page's homes and says how many and which, with the note", async (_case, failure, message) => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page(SAMPLE_HOMES.slice(5, 10), { total: 12, page: 2, pageSize: 5, totalPages: 3 })))
+      .mockImplementationOnce(() => gate.promise.then(failure));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderApp("/?pageSize=5&page=2");
+    await screen.findByText("1 Reston Pkwy");
+
+    await user.click(screen.getByRole("button", { name: "Field" }));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=100&page=1");
+    // While the Field's own request loads, the plot is empty: a List page is never passed off as every match.
+    expect(screen.queryAllByRole("button", { name: /% fit,/ })).toHaveLength(0);
+
+    await act(async () => gate.resolve());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(homeButtons().map((button) => button.getAttribute("aria-label")?.split(",")[0])).toEqual(RESTON_1_TO_5);
+    expect(selectedAddress()).toBe("1 Reston Pkwy");
+    expect(screen.getByText("Showing the 5 homes from your previous search, ranked 6–10 of 12")).toBeInTheDocument();
+    expect(
+      screen.getByText("Showing the 5 homes from your previous search, ranked 6–10 of 12, plotted by price and by days listed. Best fit shown: 1 Reston Pkwy, 77%."),
+    ).toBeInTheDocument();
+    expect(container.querySelector(".index-list--skeleton")).toBeNull();
+    expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument();
+  });
+
+  it("List to Field with every match on the List page: says it shows the homes from the previous search, not that they were plotted afresh", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockRejectedValueOnce(new TypeError("Failed to fetch")));
+
+    renderApp(FIELD_PATH);
+    await screen.findByText("456 Oak Ave");
+    await user.click(screen.getByRole("button", { name: "Field" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(screen.getByText("Showing the 4 homes from your previous search")).toBeInTheDocument();
+    expect(
+      screen.getByText("Showing the 4 homes from your previous search, plotted by price against your $500,000 budget and by days listed. Best fit: 456 Oak Ave, 85%."),
+    ).toBeInTheDocument();
+  });
+
+  it("Field to List on a page past the 100 plotted homes, when the request fails: says the page could not be loaded and offers page 1, with no note", async () => {
+    const user = userEvent.setup();
+    const hundred = page(
+      Array.from({ length: 100 }, (_, index) => listing({ id: `H${index + 1}`, address: `${index + 1} Long Road` })),
+      { total: 140, pageSize: 100, totalPages: 2 },
+    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(hundred))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(ok(page(hundred.items.slice(0, 50), { total: 140, pageSize: 50, totalPages: 3 })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderApp("/?pageSize=50&page=3", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(100));
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/backend is running/);
+    expect(alert).not.toHaveTextContent(PREVIOUS_NOTE);
+    expect(screen.getByRole("heading", { level: 2, name: "Page 3 could not be loaded." })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(container.querySelector(".index-list--skeleton")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Go to page 1" }));
+    await screen.findByText("Showing 1–50 of 140 results · Page 1 of 3");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=50&page=1");
+    expect(currentLocation()).toBe("/?pageSize=50&view=list");
+  });
+});
+
+describe("App fit field through errors, stale responses and empty results", () => {
+  it("keeps the plotted homes on screen when a search is rejected, marks the blank and says so", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(FIELD_500K))
+        .mockResolvedValueOnce(badRequest([{ field: "minPrice", message: "minPrice must be a number" }])),
+    );
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+
+    await user.type(screen.getByLabelText("Min price (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("minPrice must be a number");
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(screen.getByLabelText("Min price (USD)")).toHaveAttribute("aria-invalid", "true");
+    expect(homeButtons()).toHaveLength(4);
+    expect(selectedAddress()).toBe("456 Oak Ave");
+    expect(screen.getByText(/^4 homes plotted by price against your \$500,000 budget/)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Homes by fit" }).closest(".fit-plot")).not.toHaveClass("fit-plot--busy");
+  });
+
+  it("keeps the plotted homes on screen when a later request fails, and says so", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockRejectedValueOnce(new TypeError("Failed to fetch")));
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/backend is running/);
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(homeButtons()).toHaveLength(4);
+    expect(selectedAddress()).toBe("456 Oak Ave");
+  });
+
+  it("ignores a stale response that arrives after a newer search", async () => {
+    const user = userEvent.setup();
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const fetchMock = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/", "field");
+    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=100&page=1");
+
+    second.resolve(ok(page([listing({ address: "Newer result" })], { pageSize: 100 })));
+    await waitFor(() => expect(homeButtons()).toHaveLength(1));
+    expect(selectedAddress()).toBe("Newer result");
+
+    // act() returns only once React has drained the response chain, so the stale result has had every chance to render.
+    await act(async () =>
+      first.resolve(ok(page([listing({ id: "S1", address: "Stale result" }), listing({ id: "S2", address: "Stale two" })], { pageSize: 100 }))),
+    );
+    expect(homeButtons()).toHaveLength(1);
+    expect(selectedAddress()).toBe("Newer result");
+    expect(screen.queryByRole("button", { name: /^Stale/ })).not.toBeInTheDocument();
+  });
+
+  it("Clear city from the Field's empty state searches again in the Field and keeps the List's page size in the URL", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Nowhere&pageSize=25", "field");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." })).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Nowhere&pageSize=100&page=1");
+    expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]);
+
+    await user.click(screen.getByRole("button", { name: "Clear city" }));
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=100&page=1");
+    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Reset all filters from the Field's empty state clears every filter, stays in the Field, and the List then keeps its page size", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Nowhere&keyword=pool&targetBudget=500000&pageSize=25", "field");
+    await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." });
+    expect(emptyStateButtons()).toEqual(["Clear city", "Clear keyword", "Reset all filters"]);
+
+    await user.click(screen.getByRole("button", { name: "Reset all filters" }));
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=100&page=1");
+    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(screen.getByLabelText("Keyword in description")).toHaveValue("");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1");
+    expect(screen.getByLabelText("Per page")).toHaveValue("25");
+  });
+
+  it("a × in the Field rewrites the form from the search on screen and searches page 1; switching view then keeps the typed form", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=5&page=2", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+
+    // Typed but not searched: a × re-filters the search on screen, so this is dropped.
+    await user.type(screen.getByLabelText("Min bedrooms"), "3");
+    await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
+
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=100&page=1"));
+    expect(currentLocation()).toBe("/?city=Springfield&pageSize=5");
+    expect(await screen.findByText("Add a budget to see your fit zones.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+    expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
+    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+
+    // Switching view re-views the same results: the typed form stays as it is.
+    await user.type(screen.getByLabelText("Min bedrooms"), "4");
+    await user.click(screen.getByRole("button", { name: "List" }));
+
+    await screen.findByRole("list", { name: "Listings" });
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=5&page=1");
+    expect(currentLocation()).toBe("/?city=Springfield&pageSize=5&view=list");
+    expect(screen.getByLabelText("Min bedrooms")).toHaveValue("4");
+  });
 });

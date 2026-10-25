@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 
 import type { SearchResponse } from "../api/types";
-import { formatNumber } from "../format";
+import { describePreviousHomes, formatNumber } from "../format";
 import { FIELD_PAGE_SIZE, PAGE_SIZE_OPTIONS, type ViewMode } from "../searchState";
+
+export type ResultShape = "view" | "other" | "previous";
 
 interface ResultsHeaderProps {
   result: SearchResponse;
@@ -14,8 +16,12 @@ interface ResultsHeaderProps {
   pageSize: string;
   onPageSizeChange: (pageSize: string) => void;
   view: ViewMode;
-  /** False while a response shaped for the other view is still on screen: its paging text would be wrong. */
-  dataMatchesView: boolean;
+  /**
+   * How `result` relates to the view: "view" when it is shaped for it; "other" while a response shaped for the
+   * other view is still on screen (its paging text would be wrong, so none shows); "previous" when the Field
+   * plots the List page kept from the previous search because its own request failed.
+   */
+  resultShape: ResultShape;
   onViewChange: (view: ViewMode) => void;
   /** The pagination controls, laid out alongside the page size (List view only). */
   children?: ReactNode;
@@ -42,13 +48,18 @@ function describeFieldRange(result: SearchResponse): string | null {
   return result.total > cap ? `Showing the top ${cap} of ${formatNumber(result.total)} homes` : null;
 }
 
-export function ResultsHeader({ result, pageSize, onPageSizeChange, view, dataMatchesView, onViewChange, children }: ResultsHeaderProps) {
-  const fieldRange = view === "field" && dataMatchesView ? describeFieldRange(result) : null;
+export function ResultsHeader({ result, pageSize, onPageSizeChange, view, resultShape, onViewChange, children }: ResultsHeaderProps) {
+  const fieldRange =
+    view !== "field" || resultShape === "other"
+      ? null
+      : resultShape === "previous"
+        ? describePreviousHomes(result.items.length, (result.page - 1) * result.pageSize + 1, result.total)
+        : describeFieldRange(result);
   return (
     <header className="results-header">
       <div className="results-header__summary">
         <h2 className="results-header__title">{describeResults(result.total)}</h2>
-        {view === "list" && dataMatchesView && (
+        {view === "list" && resultShape === "view" && (
           <p className="results-header__range">
             {describeRange(result)} · Page {result.page} of {Math.max(result.totalPages, 1)}
           </p>

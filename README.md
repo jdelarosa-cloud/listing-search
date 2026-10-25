@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (225 tests: the fit field's geometry (placement, clamping, contours, no-budget scale, overlap nudging), the Field / List views and the `view` URL parameter, API client for search and single listing, search state in the URL,
+Frontend (241 tests: the fit field's geometry (placement, clamping, contours, no-budget scale, overlap nudging), the Field / List views and the `view` URL parameter, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -98,7 +98,7 @@ photo shimmer, price per square foot, the actionable empty states, the detail ph
 carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
 exposed), the row carousel (arrows that do not navigate, swipe that does not open the
 listing, one image per row, no button inside a link) and the `useCarousel` / `useSwipe`
-hooks), the fit field (selection by hover, focus, arrow keys, Home / End and swipe, Enter and tap to open, accessible names, the no-budget variant, glide and pulse) and the detail page's mini field, plus type checking and a production build:
+hooks), the fit field (selection by hover, focus, arrow keys, Home / End and swipe, Enter and tap to open, accessible names, the no-budget variant, glide and pulse, an interrupted glide continuing from where the home is, and the previous results kept, in the new view, when the request after a Field / List switch fails) and the detail page's mini field, plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -535,7 +535,9 @@ header, the page title and this README); the score is called **"fit"** everywher
   - Homes are 14 px circles: cobalt under budget, signal over, ink exact. The top three carry
     their percent; hovering or focusing any home shows its percent and selects it (signal
     ring). Homes closer than 16 px are nudged apart deterministically (sorted by key, never
-    more than 12 px), so near-twins like A2 and B8 stay individually clickable.
+    more than 12 px), so near-twins like A2 and B8 stay individually clickable. In a crowded
+    field a nudge can put a home a few pixels across a zone line, but its exact fit is always
+    in its label, its accessible name and the focus card.
   - **Without a budget** x becomes absolute price across the results (padded 5 %), there is no
     crosshair or zones, and the plot says "Add a budget to see your fit zones."
   - It is an SVG (axes, zones, crosshair, labels in Geist Mono) with the homes as absolutely

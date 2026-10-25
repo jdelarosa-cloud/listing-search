@@ -1522,28 +1522,32 @@ select:focus-visible,
 
 .fit-plot__homes {
   position: absolute;
-  container-type: size;
 }
 
 .fit-plot--busy .fit-plot__homes {
   opacity: 0.55;
 }
 
+/*
+ * A home's centre sits at its fractions of the plot (left / top percentages of the homes layer, which is the
+ * plot), pulled back by half its 24 px size and moved by the overlap nudge with margins. Nothing here needs
+ * container queries, so the positions are right in any browser, and transform is left free for the glide (a Web
+ * Animation from FitField, from the old offset to none).
+ */
 .fit-home {
   position: absolute;
-  left: 0;
-  top: 0;
+  left: calc(var(--x) * 100%);
+  top: calc(var(--y) * 100%);
   z-index: 1;
   width: 24px;
   height: 24px;
+  margin: calc(var(--ny) - 12px) 0 0 calc(var(--nx) - 12px);
   padding: 0;
   color: var(--ink);
   background: none;
   border: 0;
   border-radius: 50%;
   cursor: pointer;
-  /* Percent positions of the plot (as container units) plus the overlap nudge in px, so the field scales. The glide to a new position is a Web Animation started by FitField. */
-  transform: translate(calc(var(--x) * 100cqw - 12px + var(--nx)), calc(var(--y) * 100cqh - 12px + var(--ny)));
 }
 
 .fit-home::before {
@@ -1723,6 +1727,12 @@ select:focus-visible,
   width: 100%;
   height: auto;
   margin-bottom: 1rem;
+  overflow: visible;
+}
+
+/* The mini field is drawn at its rendered width, so this is the size it is read at. */
+.mini-field .fit-text {
+  font-size: 12px;
 }
 
 /* --- Motion preferences --------------------------------------------------- */

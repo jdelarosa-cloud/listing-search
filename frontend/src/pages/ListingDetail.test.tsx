@@ -555,8 +555,8 @@ describe("ListingDetail mini fit field", () => {
     expect(mini.querySelectorAll("button, a")).toHaveLength(0);
     expect(mini.compareDocumentPosition(why.getByText(/Priced \$25,000/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const dot = container.querySelector(".fit-dot")!;
-    // 525,000 against 500,000 is +5 %: 0.55 of the way across the 296 px plot, after the 12 px margin.
-    expect(Number(dot.getAttribute("cx"))).toBeCloseTo(12 + 0.55 * 296, 6);
+    // 525,000 against 500,000 is +5 %: 0.55 of the way across the plot, which spans the 320 px drawing.
+    expect(Number(dot.getAttribute("cx"))).toBeCloseTo(0.55 * 320, 6);
     expect(Number(dot.getAttribute("cy"))).toBeCloseTo(24 + (51 / 180) * 156, 6);
   });
 
@@ -582,7 +582,8 @@ describe("ListingDetail mini fit field", () => {
     renderDetail("/listing/MLS_A/A2?targetBudget=500000");
 
     const mini = within(await screen.findByRole("region", { name: "Why it fits" })).getByRole("img", { name: /\$400,000 over budget/ });
-    expect(Number(mini.querySelector(".fit-dot")!.getAttribute("cx"))).toBeCloseTo(12 + 296, 6);
+    // The plot spans the drawing's full width (320 px where nothing is laid out), so the right edge is x = 320.
+    expect(Number(mini.querySelector(".fit-dot")!.getAttribute("cx"))).toBeCloseTo(320, 6);
     expect(mini).toHaveTextContent("→");
   });
 });
