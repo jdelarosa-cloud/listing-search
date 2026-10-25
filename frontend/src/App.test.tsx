@@ -80,7 +80,19 @@ function BrowserBack() {
   );
 }
 
-function renderApp(path = "/") {
+/** Opens the search page in the given view (the app's default is Field; most of these tests are about the List). */
+function inView(path: string, view: "field" | "list"): string {
+  if (path !== "/" && !path.startsWith("/?")) return path;
+  const url = new URL(path, "http://test");
+  if (view === "list") url.searchParams.set("view", "list");
+  return `${url.pathname}${url.search}`;
+}
+
+function renderApp(path = "/", view: "field" | "list" = "list") {
+  return renderInView(inView(path, view));
+}
+
+function renderInView(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <App />
@@ -140,7 +152,7 @@ describe("App", () => {
     expect(first.queryByText("Active")).not.toBeInTheDocument();
     expect(first.getByText("77% fit")).toBeInTheDocument();
     expect(first.getByRole("img", { name: "Exterior of 123 Main St, Springfield" })).toHaveAttribute("src", "/api/photos/MLS_A-A1-exterior.jpg");
-    expect(first.getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A1");
+    expect(first.getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A1?view=list");
     expect(screen.getByText(/Showing 1–2 of 2 results/)).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=10&page=1");
   });
@@ -158,7 +170,7 @@ describe("App", () => {
       "123 Main St, Apt 4B",
     ]);
     expect(cards().map((card) => card.querySelector(".fit-badge__value")?.textContent)).toEqual(["85% fit", "83% fit", "77% fit", "77% fit"]);
-    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
   });
 
   it("sends the typed filters, trimmed, and resets to page 1 on a new search", async () => {
@@ -189,16 +201,16 @@ describe("App", () => {
 
     renderApp();
     await screen.findByText("123 Main St");
-    expect(currentLocation()).toBe("/");
+    expect(currentLocation()).toBe("/?view=list");
 
     await user.type(screen.getByLabelText("City"), " Springfield ");
     await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000"));
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list"));
 
     await screen.findByText("123 Main St");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&page=2"));
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&page=2&view=list"));
   });
 
   it("starts from the search in the URL: the form is filled in and that page is requested", async () => {
@@ -345,7 +357,7 @@ describe("App", () => {
     const url = lastRequestUrl(fetchMock);
     expect(url).toContain("page=2");
     expect(url).not.toContain("minPrice");
-    expect(currentLocation()).toBe("/?page=2");
+    expect(currentLocation()).toBe("/?page=2&view=list");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // What the user typed is left alone.
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("abc");
@@ -367,7 +379,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     await screen.findByRole("alert");
 
-    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
   });
 
   it("opens a listing from its card, and the back link returns to the same filtered results and page", async () => {
@@ -383,7 +395,7 @@ describe("App", () => {
     await user.click(within(cards()[0]).getByRole("link"));
 
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&pageSize=5&page=2");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&pageSize=5&page=2&view=list");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS_A/A2?targetBudget=500000");
     expect(screen.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
     expect(screen.getByText("1 of 7")).toBeInTheDocument();
@@ -391,7 +403,7 @@ describe("App", () => {
     await user.click(screen.getByRole("link", { name: "Back to your 14 homes" }));
 
     await screen.findByRole("list", { name: "Listings" });
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=5&page=2");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=5&page=2&view=list");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=5&page=2");
     expect(screen.getByLabelText("City")).toHaveValue("Springfield");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
@@ -431,14 +443,14 @@ describe("App", () => {
 
     await user.click(within(cards()[0]).getByRole("link", { name: "456 Oak Ave" }));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
 
     await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
     await screen.findByRole("list", { name: "Listings" });
 
     await user.click(photoLink(cards()[0]));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
   });
 
   it("does not open the listing from the click that follows a swipe, but does from the next tap", async () => {
@@ -530,12 +542,12 @@ describe("App", () => {
     await screen.findByText("9 Odd Key Rd");
 
     const link = within(cards()[0]).getByRole("link");
-    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%26b?targetBudget=500000");
+    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%26b?targetBudget=500000&view=list");
 
     await user.click(link);
 
     expect(await screen.findByRole("heading", { level: 1, name: "9 Odd Key Rd" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%26b?targetBudget=500000");
+    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%26b?targetBudget=500000&view=list");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS%20A/A%202%26b?targetBudget=500000");
     expect(screen.getByText("MLS A · A 2&b")).toBeInTheDocument();
   });
@@ -651,7 +663,7 @@ describe("App", () => {
 
     expect(screen.getByLabelText("City")).toHaveValue("");
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=10&page=1"));
-    expect(currentLocation()).toBe("/");
+    expect(currentLocation()).toBe("/?view=list");
   });
 });
 
@@ -767,7 +779,7 @@ describe("App results header, loading and empty states", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=10&page=1");
-    expect(currentLocation()).toBe("/?targetBudget=500000");
+    expect(currentLocation()).toBe("/?targetBudget=500000&view=list");
     expect(screen.getByLabelText("City")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
   });
@@ -798,7 +810,7 @@ describe("App results header, loading and empty states", () => {
 
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=5&page=1"));
     expect(await screen.findByText("Showing 1–5 of 7 results · Page 1 of 2")).toBeInTheDocument();
-    expect(currentLocation()).toBe("/?city=Reston&pageSize=5");
+    expect(currentLocation()).toBe("/?city=Reston&pageSize=5&view=list");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
     expect(screen.getByLabelText("City")).toHaveValue("Reston");
   });
@@ -822,7 +834,7 @@ describe("App results header, loading and empty states", () => {
 
     expect(await screen.findByText("Showing 1–7 of 7 results · Page 1 of 1")).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&targetBudget=500000&pageSize=25&page=1");
-    expect(currentLocation()).toBe("/?city=Reston&targetBudget=500000&pageSize=25");
+    expect(currentLocation()).toBe("/?city=Reston&targetBudget=500000&pageSize=25&view=list");
     expect(screen.getByLabelText("Per page")).toHaveValue("25");
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("abc");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -842,7 +854,7 @@ describe("App results header, loading and empty states", () => {
     expect(await screen.findByText("Showing 1–5 of 12 results · Page 1 of 3")).toBeInTheDocument();
     expect(cards()).toHaveLength(5);
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=5&page=1");
-    expect(currentLocation()).toBe("/?pageSize=5");
+    expect(currentLocation()).toBe("/?pageSize=5&view=list");
     expect(screen.getByLabelText("City")).toHaveValue("Vienna");
 
     await user.click(screen.getByRole("button", { name: "Find homes" }));
@@ -864,7 +876,7 @@ describe("App results header, loading and empty states", () => {
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1"));
     expect(screen.getByText("Loading listings…")).toBeInTheDocument();
     expect(screen.getByLabelText("Per page")).toHaveValue("25");
-    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(currentLocation()).toBe("/?pageSize=25&view=list");
 
     wider.resolve(ok(page([listing({ address: "Wider page" })], { pageSize: 25, total: 30, totalPages: 2 })));
     await screen.findByText("Wider page");
@@ -887,7 +899,7 @@ describe("App results header, loading and empty states", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("pageSize must be at most 20");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1");
-    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(currentLocation()).toBe("/?pageSize=25&view=list");
     expect(screen.getByLabelText("Per page")).toHaveValue("25");
     // The header still describes the results on screen, which came from the 10-per-page request.
     expect(screen.getByText("123 Main St")).toBeInTheDocument();
@@ -952,7 +964,7 @@ describe("App results header, loading and empty states", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=10&page=1");
-    expect(currentLocation()).toBe("/");
+    expect(currentLocation()).toBe("/?view=list");
     expect(screen.getByLabelText("City")).toHaveValue("");
   });
 
@@ -980,7 +992,7 @@ describe("App results header, loading and empty states", () => {
     await user.click(screen.getByRole("button", { name: "Reset all filters" }));
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=25&page=1"));
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/?pageSize=25");
+    expect(currentLocation()).toBe("/?pageSize=25&view=list");
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
   });
@@ -1001,7 +1013,7 @@ describe("App results header, loading and empty states", () => {
     await user.click(screen.getByRole("button", { name: "Widen price range" }));
 
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Nowhere&pageSize=10&page=1"));
-    expect(currentLocation()).toBe("/?city=Nowhere");
+    expect(currentLocation()).toBe("/?city=Nowhere&view=list");
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Max price (USD)")).toHaveValue("");
     await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]));
@@ -1049,7 +1061,7 @@ describe("App results header, loading and empty states", () => {
 
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=10&page=1"));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(currentLocation()).toBe("/?city=Reston");
+    expect(currentLocation()).toBe("/?city=Reston&view=list");
     // The form follows the search that was sent, so the rejected "abc" is gone.
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
@@ -1069,7 +1081,7 @@ describe("App results header, loading and empty states", () => {
     await screen.findByText("456 Oak Ave");
     expect(cards()).toHaveLength(4);
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=10&page=1");
-    expect(currentLocation()).toBe("/?city=Springfield");
+    expect(currentLocation()).toBe("/?city=Springfield&view=list");
   });
 });
 
@@ -1104,7 +1116,7 @@ describe("App sentence, index rows and footer", () => {
     await user.type(screen.getByLabelText("Keyword in description"), "pets{Enter}");
 
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?keyword=pets&pageSize=10&page=1"));
-    expect(currentLocation()).toBe("/?keyword=pets");
+    expect(currentLocation()).toBe("/?keyword=pets&view=list");
   });
 
   it("marks the offending blank, lists the message under the sentence and keeps the previous rows with the note", async () => {
@@ -1220,5 +1232,472 @@ describe("App sentence, index rows and footer", () => {
 
     expect(screen.getByRole("link", { name: "fitfield" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("heading", { level: 1, name: "Find a home that fits" })).toBeInTheDocument();
+  });
+});
+
+// The same four homes with the list dates the README's walkthrough uses (A2 listed 51 days before 2026-10-23).
+const FIELD_500K = page(
+  SPRINGFIELD_500K.items.map((item, index) => ({ ...item, listedDate: ["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-03"][index] })),
+);
+const FIELD_PATH = "/?city=Springfield&targetBudget=500000";
+
+function homeButtons(): HTMLElement[] {
+  return within(screen.getByRole("group", { name: "Homes by fit" })).getAllByRole("button");
+}
+
+function focusCard(): HTMLElement {
+  return screen.getByRole("region", { name: "Selected home" });
+}
+
+function selectedAddress(): string | null {
+  return within(focusCard()).getByRole("heading", { level: 3 }).textContent;
+}
+
+function fieldFetch(response: SearchResponse = FIELD_500K) {
+  const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.startsWith("/api/listings/MLS_") ? A2_DETAIL : response)));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function withoutBudget(response: SearchResponse): SearchResponse {
+  return { ...response, items: response.items.map((item) => ({ ...item, scoreBreakdown: { budget: null, recency: item.scoreBreakdown.recency } })) };
+}
+
+describe("App fit field", () => {
+  it("opens in the Field view and asks for every match in one page of 100, leaving the URL as the search", async () => {
+    const fetchMock = fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+    expect(currentLocation()).toBe(FIELD_PATH);
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText("Per page")).not.toBeInTheDocument();
+  });
+
+  it("names each home with its address, price, fit, gap to the budget and age, in rank order", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(homeButtons().map((button) => button.getAttribute("aria-label"))).toEqual([
+      "456 Oak Ave, $525,000, 85% fit, $25,000 over budget, listed 51 days ago",
+      "456 Oak Avenue, $527,500, 83% fit, $27,500 over budget, listed 50 days ago",
+      "123 Main Street, Unit 4B, $452,000, 77% fit, $48,000 under budget, listed 49 days ago",
+      "123 Main St, Apt 4B, $450,000, 77% fit, $50,000 under budget, listed 50 days ago",
+    ]);
+  });
+
+  it("precedes the field with a summary naming the budget and the best fit", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    expect(await screen.findByText("4 homes plotted by price against your $500,000 budget and by days listed. Best fit: 456 Oak Ave, 85%.")).toBeInTheDocument();
+  });
+
+  it("plots each home where its price and age put it, over homes right of centre and under homes left", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    const position = (button: HTMLElement) => [Number(button.style.getPropertyValue("--x")), Number(button.style.getPropertyValue("--y"))];
+    const [a2, b8, b7, a1] = homeButtons().map(position);
+    expect(a2[0]).toBeCloseTo(0.55, 6);
+    expect(a2[1]).toBeCloseTo(51 / 180, 6);
+    expect(b8[0]).toBeCloseTo(0.555, 6);
+    expect(b7[0]).toBeCloseTo(0.404, 6);
+    expect(a1[0]).toBeCloseTo(0.4, 6);
+    expect(homeButtons()[0]).toHaveClass("fit-home--over");
+    expect(homeButtons()[2]).toHaveClass("fit-home--under");
+  });
+
+  it("draws the crosshair, the three fit zones and the axis labels when there is a budget", async () => {
+    fieldFetch();
+
+    const { container } = renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(container.querySelectorAll(".fit-zone")).toHaveLength(3);
+    expect(container.querySelectorAll(".fit-target")).toHaveLength(2);
+    for (const text of ["80% fit", "60% fit", "40% fit", "your target", "← under budget", "over budget →", "listed today", "180+ days"]) {
+      expect(container.querySelector(".fit-plot__svg")).toHaveTextContent(text);
+    }
+    expect(screen.queryByText("Add a budget to see your fit zones.")).not.toBeInTheDocument();
+  });
+
+  it("selects the best fit first and shows it in the focus card with its reason and a link to the detail page", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(selectedAddress()).toBe("456 Oak Ave");
+    expect(homeButtons()[0]).toHaveClass("fit-home--selected");
+    const card = within(focusCard());
+    expect(card.getByText("$525,000")).toBeInTheDocument();
+    expect(card.getByText("85% fit")).toBeInTheDocument();
+    expect(card.getByText("$25k over · listed 51 days ago")).toBeInTheDocument();
+    expect(card.getByRole("link", { name: "Open home →" })).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+  });
+
+  it("selects a home on hover and on focus", async () => {
+    const user = userEvent.setup();
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.hover(homeButtons()[2]);
+    expect(selectedAddress()).toBe("123 Main Street, Unit 4B");
+    expect(homeButtons()[2]).toHaveClass("fit-home--selected");
+    expect(homeButtons()[0]).not.toHaveClass("fit-home--selected");
+
+    act(() => homeButtons()[1].focus());
+    expect(selectedAddress()).toBe("456 Oak Avenue");
+  });
+
+  it("walks the homes in rank order with the arrow keys, Home and End, stopping at the ends", async () => {
+    const user = userEvent.setup();
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    act(() => homeButtons()[0].focus());
+
+    const order = ["456 Oak Ave", "456 Oak Avenue", "123 Main Street, Unit 4B", "123 Main St, Apt 4B"];
+    await user.keyboard("{ArrowRight}");
+    expect(selectedAddress()).toBe(order[1]);
+    expect(homeButtons()[1]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(selectedAddress()).toBe(order[2]);
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(selectedAddress()).toBe(order[3]);
+    expect(homeButtons()[3]).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(selectedAddress()).toBe(order[2]);
+    await user.keyboard("{ArrowLeft}");
+    expect(selectedAddress()).toBe(order[1]);
+    await user.keyboard("{End}");
+    expect(selectedAddress()).toBe(order[3]);
+    await user.keyboard("{Home}");
+    expect(selectedAddress()).toBe(order[0]);
+    await user.keyboard("{ArrowLeft}");
+    expect(selectedAddress()).toBe(order[0]);
+  });
+
+  it("makes every home a button in the tab order, ranked", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(homeButtons().map((button) => button.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON"]);
+    expect(homeButtons().map((button) => button.tabIndex)).toEqual([0, 0, 0, 0]);
+    expect(homeButtons()[0].getAttribute("aria-label")).toMatch(/^456 Oak Ave,/);
+  });
+
+  it("opens the detail page on Enter, and its back link returns to the Field view of the same search", async () => {
+    const user = userEvent.setup();
+    const fetchMock = fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+
+    act(() => homeButtons()[2].focus());
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_B/B7?city=Springfield&targetBudget=500000");
+
+    await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(currentLocation()).toBe(FIELD_PATH);
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+  });
+
+  it("opens a List-view home's detail page with view=list so the back link returns to the List", async () => {
+    const user = userEvent.setup();
+    fieldFetch(page(SPRINGFIELD_500K.items));
+
+    renderApp(FIELD_PATH);
+    await screen.findByRole("list", { name: "Listings" });
+    await user.click(within(cards()[0]).getByRole("link"));
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
+
+    await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
+    expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
+  });
+
+  it("on touch, the first tap selects a home and the second opens it", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    const b7 = homeButtons()[2];
+
+    fireEvent.pointerDown(b7, { pointerType: "touch", pointerId: 3, isPrimary: true });
+    act(() => b7.focus());
+    fireEvent.click(b7);
+
+    expect(selectedAddress()).toBe("123 Main Street, Unit 4B");
+    expect(currentLocation()).toBe(FIELD_PATH);
+
+    fireEvent.pointerDown(b7, { pointerType: "touch", pointerId: 4, isPrimary: true });
+    fireEvent.click(b7);
+
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_B/B7?city=Springfield&targetBudget=500000");
+  });
+
+  it("swipes the focus card to the next and previous home by rank, but leaves the photo's own swipe alone", async () => {
+    fieldFetch();
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    const body = focusCard().querySelector<HTMLElement>(".focus-card__body")!;
+
+    fireEvent.pointerDown(body, { clientX: 250, clientY: 80, pointerId: 1, isPrimary: true });
+    fireEvent.pointerUp(body, { clientX: 150, clientY: 84, pointerId: 1, isPrimary: true });
+    expect(selectedAddress()).toBe("456 Oak Avenue");
+    expect(homeButtons()[1]).toHaveClass("fit-home--selected");
+
+    fireEvent.pointerDown(body, { clientX: 150, clientY: 80, pointerId: 2, isPrimary: true });
+    fireEvent.pointerUp(body, { clientX: 250, clientY: 84, pointerId: 2, isPrimary: true });
+    expect(selectedAddress()).toBe("456 Oak Ave");
+
+    const photo = focusCard().querySelector<HTMLElement>(".card-carousel")!;
+    fireEvent.pointerDown(photo, { clientX: 250, clientY: 80, pointerId: 5, isPrimary: true });
+    fireEvent.pointerUp(photo, { clientX: 150, clientY: 84, pointerId: 5, isPrimary: true });
+    expect(selectedAddress()).toBe("456 Oak Ave");
+    expect(within(focusCard()).getByRole("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-living-room.jpg");
+  });
+
+  it("without a budget shows the prompt, with no crosshair and no zones, and says so in the summary", async () => {
+    fieldFetch(withoutBudget(FIELD_500K));
+
+    const { container } = renderApp("/", "field");
+
+    expect(await screen.findByText("Add a budget to see your fit zones.")).toBeInTheDocument();
+    expect(container.querySelectorAll(".fit-zone")).toHaveLength(0);
+    expect(container.querySelectorAll(".fit-target")).toHaveLength(0);
+    expect(container.querySelector(".fit-plot__svg")).not.toHaveTextContent("your target");
+    expect(screen.getByText("4 homes plotted by price and by days listed. Best fit: 456 Oak Ave, 85%.")).toBeInTheDocument();
+    expect(homeButtons()[0]).toHaveAttribute("aria-label", "456 Oak Ave, $525,000, 85% fit, listed 51 days ago");
+    expect(homeButtons()[0]).not.toHaveClass("fit-home--over");
+    expect(container.querySelector(".fit-plot__svg")).toHaveTextContent("$450,000");
+  });
+
+  it("draws the crosshair and zones, and pulses once, when a budget is set on a no-budget field", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K))));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderApp("/", "field");
+    await screen.findByText("Add a budget to see your fit zones.");
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
+
+    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    await waitFor(() => expect(container.querySelectorAll(".fit-zone")).toHaveLength(3));
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
+    expect(screen.queryByText("Add a budget to see your fit zones.")).not.toBeInTheDocument();
+    expect(homeButtons()[0]).toHaveAttribute("aria-label", expect.stringContaining("$25,000 over budget"));
+  });
+
+  it("does not pulse the crosshair when the field opens with a budget already set", async () => {
+    fieldFetch();
+
+    const { container } = renderApp(FIELD_PATH, "field");
+
+    await waitFor(() => expect(container.querySelectorAll(".fit-zone")).toHaveLength(3));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
+  });
+
+  it("keeps a home's button when results change, so it can glide, and drops the ones that left", async () => {
+    const user = userEvent.setup();
+    const narrowed = page([FIELD_500K.items[0]]);
+    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("minBedrooms=3") ? narrowed : FIELD_500K)));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    const a2 = homeButtons()[0];
+
+    await user.type(screen.getByLabelText("Min bedrooms"), "3");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(1));
+    expect(homeButtons()[0]).toBe(a2);
+  });
+
+  it("says when more homes matched than the field plots", async () => {
+    fieldFetch(page(FIELD_500K.items, { total: 140, pageSize: 100, totalPages: 2 }));
+
+    renderApp(FIELD_PATH, "field");
+
+    expect(await screen.findByText("Showing the top 100 of 140 homes")).toBeInTheDocument();
+    expect(screen.getByText(/4 of 140 homes plotted/)).toBeInTheDocument();
+  });
+
+  it("shows the empty state, not an empty field, when nothing matches", async () => {
+    fieldFetch(page([]));
+
+    renderApp("/?city=Nowhere", "field");
+
+    expect(await screen.findByText("No homes in Nowhere fit yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
+  });
+
+  it("shows the axes and zones at once while the first results load, then the homes", async () => {
+    const pending = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending.promise));
+
+    const { container } = renderApp(FIELD_PATH, "field");
+
+    expect(container.querySelectorAll(".fit-zone")).toHaveLength(3);
+    expect(screen.queryAllByRole("button", { name: /% fit,/ })).toHaveLength(0);
+
+    await act(async () => pending.resolve(ok(FIELD_500K)));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+  });
+});
+
+describe("App view toggle", () => {
+  it("switches to the paged List without touching the typed form, writing view=list and requesting the URL's paging", async () => {
+    const user = userEvent.setup();
+    const fetchMock = fieldFetch();
+
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=5&page=2", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+
+    await user.type(screen.getByLabelText("City"), "x");
+    await user.click(screen.getByRole("button", { name: "List" }));
+
+    await screen.findByRole("list", { name: "Listings" });
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=5&page=2");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=5&page=2&view=list");
+    expect(screen.getByLabelText("City")).toHaveValue("Springfieldx");
+    expect(screen.getByLabelText("Per page")).toHaveValue("5");
+  });
+
+  it("switches back to the Field with a single page of 100 and returns to List with the same paging", async () => {
+    const user = userEvent.setup();
+    const fetchMock = fieldFetch(page(FIELD_500K.items, { total: 14, totalPages: 3, page: 2, pageSize: 5 }));
+
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=5&page=2");
+    await screen.findByRole("list", { name: "Listings" });
+
+    await user.click(screen.getByRole("button", { name: "Field" }));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=5&page=2");
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByRole("list", { name: "Listings" });
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=5&page=2");
+    const perPage = screen.getByLabelText<HTMLSelectElement>("Per page");
+    expect(perPage).toHaveValue("5");
+    expect(Array.from(perPage.options).map((option) => option.value)).not.toContain("100");
+  });
+
+  it("never offers 100 in Per page, even after a filter is cleared from the Field view", async () => {
+    const user = userEvent.setup();
+    const fetchMock = fieldFetch();
+
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=25", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+
+    await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1"));
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=25");
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByRole("list", { name: "Listings" });
+    expect(screen.getByLabelText("Per page")).toHaveValue("25");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=25&page=1");
+  });
+
+  it("round-trips view=list through the URL and keeps the List's Per page and Previous / Next", async () => {
+    fieldFetch();
+
+    renderApp("/?view=list", "field");
+
+    expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("navigation", { name: "Pagination" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Per page")).toBeInTheDocument();
+  });
+
+  it("keeps the view when the search changes", async () => {
+    const user = userEvent.setup();
+    fieldFetch();
+
+    renderApp("/?view=list", "field");
+    await screen.findByRole("list", { name: "Listings" });
+    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Reston&view=list"));
+  });
+});
+
+describe("App fit field motion", () => {
+  function stubAnimate() {
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
+    return animate;
+  }
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as { animate?: unknown }).animate;
+  });
+
+  async function setBudgetOnField() {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K)))),
+    );
+    renderApp("/", "field");
+    await screen.findByText("Add a budget to see your fit zones.");
+    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(screen.queryByText("Add a budget to see your fit zones.")).not.toBeInTheDocument());
+  }
+
+  it("fades the homes in when they first arrive and glides them to their new places when results change", async () => {
+    const animate = stubAnimate();
+
+    await setBudgetOnField();
+
+    const fades = animate.mock.calls.filter(([frames]) => "opacity" in frames[0]);
+    const glides = animate.mock.calls.filter(([frames]) => "transform" in frames[0]);
+    expect(fades).toHaveLength(4);
+    expect(glides.length).toBeGreaterThan(0);
+    expect(glides[0][1]).toMatchObject({ duration: 400 });
+    expect(glides[0][0][0].transform).toMatch(/^translate\(/);
+    expect(glides[0][0][0].transform).not.toBe(glides[0][0][1].transform);
+  });
+
+  it("does not glide or fade under prefers-reduced-motion", async () => {
+    const animate = stubAnimate();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), media: query, addEventListener() {}, removeEventListener() {} }));
+
+    await setBudgetOnField();
+
+    expect(animate).not.toHaveBeenCalled();
   });
 });

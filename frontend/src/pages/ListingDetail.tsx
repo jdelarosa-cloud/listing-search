@@ -8,10 +8,11 @@ import { PhotoCarousel } from "../components/PhotoCarousel";
 import { WhyItFits } from "../components/WhyItFits";
 import { formatPrice, plural } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
+import { filterKey, requestFromSearchParams } from "../searchState";
 
 interface ListingDetailProps {
   /** The search currently on the results page (its query string and match count), when there is one. */
-  resultsOnScreen?: { search: string; total: number } | null;
+  resultsOnScreen?: { filters: string; total: number } | null;
 }
 
 /**
@@ -31,8 +32,8 @@ export function ListingDetail({ resultsOnScreen = null }: ListingDetailProps) {
     window.scrollTo(0, 0);
   }, [source, id]);
 
-  // The count is only quoted when it belongs to the very search this link goes back to.
-  const knownTotal = resultsOnScreen && resultsOnScreen.search === location.search.replace(/^\?/, "") ? resultsOnScreen.total : null;
+  // The count is only quoted when it belongs to the very filters this link goes back to (view and paging do not change it).
+  const knownTotal = resultsOnScreen && resultsOnScreen.filters === filterKey(requestFromSearchParams(searchParams)) ? resultsOnScreen.total : null;
 
   return (
     <main className="container detail-page">

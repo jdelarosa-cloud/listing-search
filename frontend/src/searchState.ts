@@ -4,6 +4,12 @@ import { formatMoneyText } from "./format";
 export const DEFAULT_PAGE_SIZE = "10";
 export const PAGE_SIZE_OPTIONS = ["5", "10", "25", "50"];
 
+export type ViewMode = "field" | "list";
+export const DEFAULT_VIEW: ViewMode = "field";
+
+/** The API's page-size cap. Never a List option, so a response with this page size is a Field response. */
+export const FIELD_PAGE_SIZE = "100";
+
 export const EMPTY_FORM: SearchFormValues = {
   minPrice: "",
   maxPrice: "",
@@ -22,7 +28,7 @@ export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "ke
  * out, page size and page only when they differ from the defaults, so the
  * plain unfiltered search is just "/".
  */
-export function searchParamsFromRequest(request: SearchRequest): URLSearchParams {
+export function searchParamsFromRequest(request: SearchRequest, view: ViewMode = DEFAULT_VIEW): URLSearchParams {
   const params = new URLSearchParams();
   for (const field of FILTER_FIELDS) {
     const value = request[field].trim();
@@ -30,7 +36,26 @@ export function searchParamsFromRequest(request: SearchRequest): URLSearchParams
   }
   if (request.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", request.pageSize);
   if (request.page !== 1) params.set("page", String(request.page));
+  if (view !== DEFAULT_VIEW) params.set("view", view);
   return params;
+}
+
+export function viewFromSearchParams(params: URLSearchParams): ViewMode {
+  return params.get("view") === "list" ? "list" : DEFAULT_VIEW;
+}
+
+/** What the Field view actually asks the API for: the same filters, every match in one page. */
+export function fieldRequest(request: SearchRequest): SearchRequest {
+  return { ...request, page: 1, pageSize: FIELD_PAGE_SIZE };
+}
+
+export function isFieldRequest(request: SearchRequest): boolean {
+  return request.pageSize === FIELD_PAGE_SIZE;
+}
+
+/** The filters alone (no view, page or page size): two searches with the same key match the same homes. */
+export function filterKey(request: SearchRequest): string {
+  return searchParamsFromRequest({ ...request, page: 1, pageSize: DEFAULT_PAGE_SIZE }).toString();
 }
 
 /**

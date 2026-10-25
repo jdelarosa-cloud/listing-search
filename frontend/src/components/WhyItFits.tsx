@@ -1,6 +1,7 @@
 import type { ListingDetailResponse } from "../api/types";
 import { daysBetween, formatDate, formatNumber, formatPercent, formatPrice, plural } from "../format";
 import { FitBadge, ScoreBar } from "./FitBadge";
+import { MiniFitField } from "./MiniFitField";
 
 interface WhyItFitsProps {
   listing: ListingDetailResponse;
@@ -41,6 +42,7 @@ export function WhyItFits({ listing }: WhyItFitsProps) {
       <div className="why__total">
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} size="large" />
       </div>
+      <MiniFitField listing={listing} />
       <div className="why__component">
         <h3>
           <span>Budget</span> <span className="why__score">{budget === null ? "Not scored" : formatPercent(budget)}</span>

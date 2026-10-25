@@ -3,6 +3,7 @@ import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, us
 
 import type { SearchFormValues, SearchRequest } from "./api/types";
 import { EmptyResults } from "./components/EmptyResults";
+import { FitField } from "./components/FitField";
 import { Pagination } from "./components/Pagination";
 import { ResultsHeader } from "./components/ResultsHeader";
 import { ResultsIndex } from "./components/ResultsIndex";
@@ -11,7 +12,18 @@ import { SearchSentence } from "./components/SearchSentence";
 import { formatDate } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
 import { ListingDetail } from "./pages/ListingDetail";
-import { EMPTY_FORM, formFromRequest, type FilterField, requestFromSearchParams, searchParamsFromRequest } from "./searchState";
+import {
+  EMPTY_FORM,
+  fieldRequest,
+  filterKey,
+  formFromRequest,
+  isFieldRequest,
+  type FilterField,
+  requestFromSearchParams,
+  searchParamsFromRequest,
+  type ViewMode,
+  viewFromSearchParams,
+} from "./searchState";
 
 // A failed search leaves the previous results on screen (see useListingSearch);
 // say so, or the user may think the stale rows answer their new search.
@@ -37,7 +49,7 @@ export function App() {
   // rejected search reached with browser Back still has them to fall back on.
   const listingSearch = useListingSearch();
   const { data, dataRequest } = listingSearch;
-  const resultsOnScreen = data && dataRequest ? { search: searchParamsFromRequest(dataRequest).toString(), total: data.total } : null;
+  const resultsOnScreen = data && dataRequest ? { filters: filterKey(dataRequest), total: data.total } : null;
 
   return (
     <>
@@ -64,6 +76,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   // `form` is what the user is typing. The hook remembers which request
   // produced the results on screen (`dataRequest`), and pagination re-uses
   // that, so page 2 keeps page 1's filters even if a later search was rejected.
+  const view = viewFromSearchParams(searchParams);
   const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
   const { status, data, dataRequest, error, search } = listingSearch;
 
@@ -75,11 +88,12 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
     const keepForm =
       navigationType !== NavigationType.Pop && (location.state as SearchNavigationState | null)?.keepForm === true;
     if (!keepForm) setForm(formFromRequest(request));
-    search(request);
+    // The URL keeps the List view's paging; the Field view asks for every match in one page.
+    search(viewFromSearchParams(searchParams) === "field" ? fieldRequest(request) : request);
   }, [location.key]);
 
-  function go(request: SearchRequest, state?: SearchNavigationState) {
-    const params = searchParamsFromRequest(request);
+  function go(request: SearchRequest, state?: SearchNavigationState, nextView: ViewMode = view) {
+    const params = searchParamsFromRequest(request, nextView);
     // Re-running the search already in the URL replaces its history entry
     // instead of stacking a duplicate.
     const replace = params.toString() === searchParams.toString();
@@ -94,7 +108,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   // The sentence's × buttons and the empty-state buttons edit the search on
   // screen, so the form follows them, and like Search they start again from page 1.
   function searchWith(changes: Partial<SearchFormValues>) {
-    const merged: SearchRequest = { ...(dataRequest ?? { ...form, page: 1 }), ...changes, page: 1 };
+    const merged: SearchRequest = { ...(listRequest ?? { ...form, page: 1 }), ...changes, page: 1 };
     setForm(formFromRequest(merged));
     go(merged);
   }
@@ -109,21 +123,33 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   }
 
   function handlePageChange(page: number) {
-    if (dataRequest) go({ ...dataRequest, page }, { keepForm: true });
+    if (listRequest) go({ ...listRequest, page }, { keepForm: true });
+  }
+
+  // Switching view re-views the results on screen: same filters, the URL's List paging, the typed form untouched.
+  function handleViewChange(next: ViewMode) {
+    if (listRequest && next !== view) go(listRequest, { keepForm: true }, next);
   }
 
   // Like paging, this re-pages the results on screen and leaves the typed form
   // alone, except for its page size, which the next Search must keep.
   function handlePageSizeChange(pageSize: string) {
     setForm({ ...form, pageSize });
-    if (dataRequest) go({ ...dataRequest, pageSize, page: 1 }, { keepForm: true });
+    if (listRequest) go({ ...listRequest, pageSize, page: 1 }, { keepForm: true });
   }
 
   const busy = status === "loading";
   const fieldErrors = groupFieldErrors(error);
-  const linkSearch = dataRequest ? searchParamsFromRequest(dataRequest).toString() : "";
+  const dataIsField = dataRequest !== null && isFieldRequest(dataRequest);
+  // The request that produced a Field response is not a List request (page size 100 is no List option),
+  // so List paging comes from the URL, which Field view leaves as the user had it.
+  const listRequest: SearchRequest | null =
+    dataRequest && dataIsField ? { ...dataRequest, page: requestFromSearchParams(searchParams).page, pageSize: requestFromSearchParams(searchParams).pageSize } : dataRequest;
+  const linkSearch = listRequest ? searchParamsFromRequest(listRequest, view).toString() : "";
   // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
-  const targetBudget = dataRequest && dataRequest.targetBudget.trim() !== "" && Number.isFinite(Number(dataRequest.targetBudget)) ? Number(dataRequest.targetBudget) : null;
+  const targetBudget = parseBudget((dataRequest ?? requestFromSearchParams(searchParams)).targetBudget);
+  // While a response of the other view's shape is still on screen, its rows would be the wrong ones.
+  const dataMatchesView = dataIsField === (view === "field");
 
   return (
     <>
@@ -165,15 +191,33 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
         <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
           {busy && <p className="status">Loading listings…</p>}
 
-          {busy && !data && <ResultsSkeleton />}
+          {busy && !data && (view === "field" ? <FitField listings={[]} total={0} referenceDate="" budget={targetBudget} linkSearch="" busy /> : <ResultsSkeleton />)}
 
           {data && dataRequest && (
             <>
-              <ResultsHeader result={data} pageSize={form.pageSize} onPageSizeChange={handlePageSizeChange}>
+              <ResultsHeader
+                result={data}
+                pageSize={form.pageSize}
+                onPageSizeChange={handlePageSizeChange}
+                view={view}
+                dataMatchesView={dataMatchesView}
+                onViewChange={handleViewChange}
+              >
                 <Pagination result={data} busy={busy} onPageChange={handlePageChange} />
               </ResultsHeader>
               {data.total === 0 ? (
                 <EmptyResults request={dataRequest} onSearch={searchWith} />
+              ) : view === "field" ? (
+                <FitField
+                  listings={dataMatchesView ? data.items : []}
+                  total={data.total}
+                  referenceDate={data.referenceDate}
+                  budget={targetBudget}
+                  linkSearch={linkSearch}
+                  busy={busy}
+                />
+              ) : !dataMatchesView ? (
+                <ResultsSkeleton />
               ) : data.items.length === 0 ? (
                 <div className="empty-state">
                   <h2>This page is past the last page of results.</h2>
@@ -205,6 +249,13 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
       </footer>
     </>
   );
+}
+
+/** The budget the scores used, from the accepted request's text (a plain decimal), or null when none was set. */
+function parseBudget(text: string): number | null {
+  const trimmed = text.trim();
+  const value = Number(trimmed);
+  return trimmed !== "" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function NotFound() {

@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (161 tests: API client for search and single listing, search state in the URL,
+Frontend (225 tests: the fit field's geometry (placement, clamping, contours, no-budget scale, overlap nudging), the Field / List views and the `view` URL parameter, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -98,7 +98,7 @@ photo shimmer, price per square foot, the actionable empty states, the detail ph
 carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
 exposed), the row carousel (arrows that do not navigate, swipe that does not open the
 listing, one image per row, no button inside a link) and the `useCarousel` / `useSwipe`
-hooks), plus type checking and a production build:
+hooks), the fit field (selection by hover, focus, arrow keys, Home / End and swipe, Enter and tap to open, accessible names, the no-budget variant, glide and pulse) and the detail page's mini field, plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -408,8 +408,13 @@ frontend/
     App.tsx                     routes (/ and /listing/:source/:id); the search page: URL <->
                                 form state, submit / reset / page changes, error alerts
     App.test.tsx                the search page and routing, driven through the real App
-    searchState.ts              search <-> page-URL query string, form defaults
+    searchState.ts              search <-> page-URL query string (filters, paging, `view`), form
+                                defaults, the Field request (page 1, 100 per page)
     searchState.test.ts
+    fitGeometry.ts              the scoring model as pure geometry: price and age to x / y,
+                                clamping, 80 / 60 / 40 % contours, no-budget price scale,
+                                overlap nudging
+    fitGeometry.test.ts
     format.ts                   price, price per sq ft, score as a percent or to 3 decimals
                                 (rounded here only), typed money, the reason and facts lines,
                                 dates, alt text, initials, detail and map URLs
@@ -426,7 +431,15 @@ frontend/
     pages/ListingDetail.test.tsx
     components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
     components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
-    components/ResultsHeader.tsx  "4 homes fit · sorted by fit", range and page, Per page
+    components/ResultsHeader.tsx  "4 homes fit · sorted by fit", the Field | List toggle; in List the
+                                range and page and Per page; in Field the "top 100 of N" note
+    components/FitField.tsx     the fit field: homes as buttons over an SVG, selection, keyboard,
+                                touch, glide, the focus card beside it
+    components/FitBackdrop.tsx  the SVG axes, fit zones and crosshair, shared by the field and
+                                the detail page's mini field
+    components/FocusCard.tsx    the selected home: photo carousel, address, price, facts, fit,
+                                reason, "Open home", swipe to the next home
+    components/MiniFitField.tsx one home on the same field, on the detail page (no interaction)
     components/ResultsSkeleton.tsx  six shimmering placeholder rows before the first results
     components/ResultsIndex.tsx the ranked list of rows, dimmed while a search loads
     components/EmptyResults.tsx no-match state with Clear city / Widen price range /
@@ -504,6 +517,46 @@ header, the page title and this README); the score is called **"fit"** everywher
   an ink rule sits above the first, and a hovered row turns surface white. Below 640 px the
   photo goes full width above the text; between 640 and 960 px the price and fit drop under
   the address.
+- **The fit field** (the default view; `view=list` in the URL switches to the index, and
+  the toggle in the results header changes it without touching the typed form). It plots
+  every match by price against the budget and by days listed, and its geometry **is** the
+  scoring model in `backend/app/scoring.py`, so the picture cannot disagree with the numbers:
+  - **x** is price relative to the target budget, Δ = (price − budget) / budget, from −50 % to
+    +50 % (the budget tolerance; beyond it the budget score is 0, so such a home sits on the
+    edge with an outward arrow). The centre line is your budget.
+  - **y** is days since listed, 0 at the top to 180 at the bottom (the recency window; older
+    homes sit on the bottom edge). Days come from the response's `referenceDate`.
+  - The **crosshair** is the target, (0, 0): priced at the budget, listed today.
+  - **Fit zones** are the dashed contours where fit = 80 %, 60 % and 40 %. Since
+    fit = 0.7·max(0, 1 − |Δ|/0.5) + 0.3·max(0, 1 − days/180) = 1 − 1.4·|Δ| − days/600 inside the
+    window, the contour for fit *c* is the V `days = 600·(1 − c) − 840·|Δ|`, clipped to the
+    plot (80 %: apex at 120 days, reaching the top at |Δ| = 14.3 %). A home inside a zone has
+    at least that fit.
+  - Homes are 14 px circles: cobalt under budget, signal over, ink exact. The top three carry
+    their percent; hovering or focusing any home shows its percent and selects it (signal
+    ring). Homes closer than 16 px are nudged apart deterministically (sorted by key, never
+    more than 12 px), so near-twins like A2 and B8 stay individually clickable.
+  - **Without a budget** x becomes absolute price across the results (padded 5 %), there is no
+    crosshair or zones, and the plot says "Add a budget to see your fit zones."
+  - It is an SVG (axes, zones, crosshair, labels in Geist Mono) with the homes as absolutely
+    positioned HTML `<button>`s over it, so each is a real control. Each button's name reads
+    "456 Oak Ave, $525,000, 84% fit, $25,000 over budget, listed 53 days ago"; a visually
+    hidden summary precedes the field. Tab visits the homes in rank order; Arrow keys move the
+    selection, Home / End jump to the best / worst fit, Enter opens the detail page; on touch
+    the first tap selects and the second opens. A **focus card** beside the field (below it on
+    phones, where swiping the card moves to the next / previous home) shows the selected home,
+    with the best fit selected at first. The List view is the complete alternative.
+  - The Field requests `page=1&pageSize=100` (the API's cap) in one call; the URL keeps the
+    List view's `page` and `pageSize`, so toggling back restores them, and over 100 matches
+    the header says "Showing the top 100 of N homes". Motion is purposeful and off under
+    `prefers-reduced-motion`: homes glide (400 ms, a Web Animation, because React moving a
+    reordered button in the DOM cancels a CSS transition) to their new places when results
+    change, new homes fade in, and the crosshair pulses once when a budget first appears.
+  - The detail page's "Why it fits" has a **mini fit field** with this home against the same
+    zones (only its age, with no budget).
+  Extra text pairings on the field, measured: ink-muted on the white plot 6.7:1, cobalt-ink
+  6.9:1, signal-ink 5.6:1, paper on the ink percent tags 16.1:1; the signal ring and dot on
+  white are 3.1:1 (non-text marks, doubled by the focus card and the button names).
 - **Results header and footer**: "4 homes fit · sorted by fit" (or "No homes fit these
   filters") with the range and page in small mono, and the Per page select and ink
   Previous / Next pills at the right. The footer reads "Listings from MLS_A and MLS_B · fit

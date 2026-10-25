@@ -540,3 +540,49 @@ describe("ListingDetail carousel, facts and score display", () => {
     );
   });
 });
+
+describe("ListingDetail mini fit field", () => {
+  it("plots this home against the crosshair inside the zones, above the budget and recency sentences", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+
+    const { container } = renderDetail("/listing/MLS_A/A2?targetBudget=500000");
+
+    const why = within(await screen.findByRole("region", { name: "Why it fits" }));
+    const mini = why.getByRole("img", { name: "This home against your $500,000 target: $25,000 over budget, listed 51 days ago." });
+    expect(mini.querySelectorAll(".fit-zone")).toHaveLength(3);
+    expect(mini.querySelectorAll(".fit-target")).toHaveLength(2);
+    expect(mini.querySelectorAll(".fit-dot--over")).toHaveLength(1);
+    expect(mini.querySelectorAll("button, a")).toHaveLength(0);
+    expect(mini.compareDocumentPosition(why.getByText(/Priced \$25,000/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const dot = container.querySelector(".fit-dot")!;
+    // 525,000 against 500,000 is +5 %: 0.55 of the way across the 296 px plot, after the 12 px margin.
+    expect(Number(dot.getAttribute("cx"))).toBeCloseTo(12 + 0.55 * 296, 6);
+    expect(Number(dot.getAttribute("cy"))).toBeCloseTo(24 + (51 / 180) * 156, 6);
+  });
+
+  it("shows only the recency position, with no crosshair or zones, when there is no budget", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(respond(200, { ...A2, scoreBreakdown: { budget: null, recency: 0.7166666666666667 }, targetBudget: null })),
+    );
+
+    renderDetail("/listing/MLS_A/A2");
+
+    const mini = within(await screen.findByRole("region", { name: "Why it fits" })).getByRole("img", { name: "This home, listed 51 days ago." });
+    expect(mini.querySelectorAll(".fit-zone")).toHaveLength(0);
+    expect(mini.querySelectorAll(".fit-target")).toHaveLength(0);
+    expect(mini.querySelectorAll(".fit-dot")).toHaveLength(1);
+    expect(mini).toHaveTextContent("listed today");
+    expect(mini).toHaveTextContent("180+ days");
+  });
+
+  it("clamps a home far outside the budget tolerance to the edge with an arrow", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, { ...A2, price: 900000, scoreBreakdown: { budget: 0, recency: 0.7 } })));
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=500000");
+
+    const mini = within(await screen.findByRole("region", { name: "Why it fits" })).getByRole("img", { name: /\$400,000 over budget/ });
+    expect(Number(mini.querySelector(".fit-dot")!.getAttribute("cx"))).toBeCloseTo(12 + 296, 6);
+    expect(mini).toHaveTextContent("→");
+  });
+});
