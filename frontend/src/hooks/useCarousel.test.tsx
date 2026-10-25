@@ -110,4 +110,17 @@ describe("useSwipe", () => {
     fireEvent.pointerUp(surface, { clientX: 100, clientY: 100 });
     expect(onLeft).not.toHaveBeenCalled();
   });
+
+  it("ignores a pointer-up from a different pointer than the one that started the swipe", () => {
+    const { onLeft, onRight } = setup();
+    const surface = screen.getByTestId("surface");
+
+    fireEvent.pointerDown(surface, { clientX: 200, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(surface, { clientX: 100, clientY: 100, pointerId: 2 });
+    expect(onLeft).not.toHaveBeenCalled();
+    expect(onRight).not.toHaveBeenCalled();
+    // The original pointer can still finish the swipe afterwards.
+    fireEvent.pointerUp(surface, { clientX: 100, clientY: 100, pointerId: 1 });
+    expect(onLeft).toHaveBeenCalledTimes(1);
+  });
 });

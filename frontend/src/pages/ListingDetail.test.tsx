@@ -87,6 +87,8 @@ function renderDetail(path: string, anotherPath?: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks(); // the window.scrollTo spy
+  delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
 
 describe("ListingDetail", () => {
@@ -410,24 +412,46 @@ describe("ListingDetail carousel, facts and score display", () => {
     const { container } = renderDetail("/listing/MLS_A/A2");
     await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
     const strip = container.querySelector<HTMLElement>(".carousel__thumbs")!;
-    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 300 });
+    // The strip sits 16px in from the page edge (a phone gutter); thumbnails are 90px wide, 100px apart.
+    const INSET = 16;
+    // Instance-level stubs die with the unmounted elements.
+    const define = (el: HTMLElement, prop: string, value: unknown) => {
+      Object.defineProperty(el, prop, { configurable: true, writable: true, value });
+    };
+    define(strip, "clientWidth", 343);
+    define(strip, "scrollWidth", 3 + 7 * 100); // 703
+    strip.getBoundingClientRect = () =>
+      ({ left: INSET, right: INSET + 343, top: 0, bottom: 80, width: 343, height: 80, x: INSET, y: 0 }) as DOMRect;
+    const rect = (i: number) => {
+      const left = INSET + 3 + i * 100 - strip.scrollLeft;
+      return { left, right: left + 90, top: 0, bottom: 70, width: 90, height: 70, x: left, y: 0 } as DOMRect;
+    };
     container.querySelectorAll<HTMLElement>(".carousel__thumb").forEach((thumb, i) => {
-      Object.defineProperty(thumb, "offsetLeft", { configurable: true, value: i * 100 });
-      Object.defineProperty(thumb, "offsetWidth", { configurable: true, value: 90 });
+      thumb.getBoundingClientRect = () => rect(i);
     });
     scrollTo.mockClear();
+    const next = () => user.click(screen.getByRole("button", { name: "Next photo" }));
+    const prev = () => user.click(screen.getByRole("button", { name: "Previous photo" }));
 
-    await user.click(screen.getByRole("button", { name: "Next photo" })); // thumb 1 ends at 190: already visible
+    await next(); // thumb 1 spans 103..193 (+/-4): inside the 343px view
+    await next(); // thumb 2 spans 203..293: inside
     expect(strip.scrollLeft).toBe(0);
-    await user.click(screen.getByRole("button", { name: "Next photo" }));
-    await user.click(screen.getByRole("button", { name: "Next photo" })); // thumb 3 ends at 390: scroll by 90
-    expect(strip.scrollLeft).toBe(90);
-    await user.click(screen.getByRole("button", { name: "Show photo 1: Exterior" }));
+    await next(); // thumb 3 spans 303..393, right edge with outline 397 > 343: scroll to 54
+    expect(strip.scrollLeft).toBe(54);
+    await next(); // thumb 4 right edge 493 + 4 - 343 = 154
+    expect(strip.scrollLeft).toBe(154);
+    await prev(); // thumb 3 is still fully visible: unchanged (then thumb 2 too)
+    expect(strip.scrollLeft).toBe(154);
+    await prev();
+    await prev(); // thumb 1 left edge 103 - 4 = 99 < 158: scroll to 99 (not 115, the inset-polluted value)
+    expect(strip.scrollLeft).toBe(99);
+    await user.click(screen.getByRole("button", { name: "Show photo 7: Backyard" }));
+    expect(strip.scrollLeft).toBe(354); // thumb 6 right edge 697 - 343 (within the 360 max)
+    await user.keyboard("{Home}");
     expect(strip.scrollLeft).toBe(0);
 
     expect(scrollIntoView).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
-    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   it("exposes only the current slide and loads its neighbours eagerly", async () => {

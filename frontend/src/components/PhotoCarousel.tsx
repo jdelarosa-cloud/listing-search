@@ -6,6 +6,9 @@ import { useCarousel, useSwipe } from "../hooks/useCarousel";
 import { Chevron } from "./Chevron";
 import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
 
+/** Current-thumbnail outline (2px, focus 3px) plus its 1px offset, kept inside the strip view. */
+const THUMB_OUTLINE = 4;
+
 /** Detail-page photo carousel: sliding stage, arrows, thumbnails, keyboard and swipe. */
 export function PhotoCarousel({ listing }: { listing: ListingResult }) {
   const photos = listing.photos;
@@ -25,14 +28,21 @@ export function PhotoCarousel({ listing }: { listing: ListingResult }) {
   );
 
   // Scroll only the thumbnail strip (never the page, which scrollIntoView would also move).
+  // Positions come from layout boxes, so they do not depend on which ancestor is the offsetParent.
   useEffect(() => {
     const container = strip.current;
     const thumb = thumbs.current[index];
     if (!container || !thumb) return;
-    const left = thumb.offsetLeft;
-    const right = left + thumb.offsetWidth;
-    if (left < container.scrollLeft) container.scrollLeft = left;
-    else if (right > container.scrollLeft + container.clientWidth) container.scrollLeft = right - container.clientWidth;
+    const stripBox = container.getBoundingClientRect();
+    const box = thumb.getBoundingClientRect();
+    const left = box.left - stripBox.left + container.scrollLeft - THUMB_OUTLINE;
+    const right = box.right - stripBox.left + container.scrollLeft + THUMB_OUTLINE;
+    const max = Math.max(0, container.scrollWidth - container.clientWidth);
+    let target = container.scrollLeft;
+    if (left < container.scrollLeft) target = left;
+    else if (right > container.scrollLeft + container.clientWidth) target = right - container.clientWidth;
+    target = Math.min(Math.max(target, 0), max);
+    if (target !== container.scrollLeft) container.scrollLeft = target;
   }, [index]);
 
   if (total === 0) {

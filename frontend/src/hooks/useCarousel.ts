@@ -36,19 +36,20 @@ const SWIPE_MIN_DISTANCE = 40;
 
 /** Horizontal swipe (touch, pen or mouse drag): left calls onLeft, right calls onRight. */
 export function useSwipe(onLeft: () => void, onRight: () => void) {
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number; id: number } | null>(null);
 
   const onPointerDown = useCallback((event: ReactPointerEvent) => {
     // A second finger or a non-left mouse button is not a swipe and must not overwrite the origin.
     if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
-    start.current = { x: event.clientX, y: event.clientY };
+    start.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
   }, []);
 
   const onPointerUp = useCallback(
     (event: ReactPointerEvent) => {
       const origin = start.current;
+      // Another pointer lifting must not finish (or cancel) this swipe.
+      if (!origin || origin.id !== event.pointerId) return;
       start.current = null;
-      if (!origin) return;
       const dx = event.clientX - origin.x;
       const dy = event.clientY - origin.y;
       if (Math.abs(dx) < SWIPE_MIN_DISTANCE || Math.abs(dx) <= Math.abs(dy)) return;

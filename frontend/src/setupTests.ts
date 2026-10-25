@@ -15,10 +15,12 @@ if (typeof window.PointerEvent === "undefined") {
   class PointerEventShim extends MouseEvent {
     readonly isPrimary: boolean;
     readonly pointerType: string;
+    readonly pointerId: number;
     constructor(type: string, init: PointerEventInit = {}) {
       super(type, init);
       this.isPrimary = init.isPrimary ?? true;
       this.pointerType = init.pointerType ?? "mouse";
+      this.pointerId = init.pointerId ?? 1;
     }
   }
   window.PointerEvent = PointerEventShim as unknown as typeof PointerEvent;
