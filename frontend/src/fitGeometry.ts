@@ -81,23 +81,6 @@ export function contour(level: number): Point[] {
   return points.filter((point, index) => index === 0 || point.x !== points[index - 1].x || point.y !== points[index - 1].y);
 }
 
-export interface PriceScale {
-  low: number;
-  high: number;
-}
-
-/** Without a budget, x is absolute price across the results, padded 5 % of the span each side. */
-export function priceScale(prices: number[]): PriceScale {
-  const min = Math.min(...prices);
-  const max = Math.max(...prices);
-  const pad = (max - min) * 0.05;
-  return { low: min - pad, high: max + pad };
-}
-
-export function xForPrice(price: number, scale: PriceScale): number {
-  return scale.high === scale.low ? 0.5 : (price - scale.low) / (scale.high - scale.low);
-}
-
 export interface NudgeInput {
   key: string;
   x: number;

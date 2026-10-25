@@ -13,11 +13,15 @@ import { formatDate } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
 import { ListingDetail } from "./pages/ListingDetail";
 import {
+  defaultView,
   EMPTY_FORM,
+  explicitViewFromSearchParams,
   fieldRequest,
   filterKey,
   formFromRequest,
   isFieldRequest,
+  type LayoutMode,
+  layoutFromSearchParams,
   listPageFromField,
   type FilterField,
   requestFromSearchParams,
@@ -32,6 +36,8 @@ const PREVIOUS_RESULTS_NOTE = "The results below are from your previous search."
 
 interface SearchNavigationState {
   keepForm?: boolean;
+  /** Only the layout changed: the homes on screen are the same, so the page does not search again. */
+  relayout?: boolean;
 }
 
 function groupFieldErrors(error: SearchError | null): Partial<Record<keyof SearchFormValues, string[]>> {
@@ -78,6 +84,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   // produced the results on screen (`dataRequest`), and pagination re-uses
   // that, so page 2 keeps page 1's filters even if a later search was rejected.
   const view = viewFromSearchParams(searchParams);
+  const layout = layoutFromSearchParams(searchParams);
   const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
   const { status, data, dataRequest, error, search } = listingSearch;
 
@@ -86,15 +93,19 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   // Paging keeps the typed form (it pages the results on screen); Back/Forward resyncs it.
   useEffect(() => {
     const request = requestFromSearchParams(searchParams);
-    const keepForm =
-      navigationType !== NavigationType.Pop && (location.state as SearchNavigationState | null)?.keepForm === true;
+    const state = location.state as SearchNavigationState | null;
+    if (navigationType !== NavigationType.Pop && state?.relayout === true) return;
+    const keepForm = navigationType !== NavigationType.Pop && state?.keepForm === true;
     if (!keepForm) setForm(formFromRequest(request));
     // The URL keeps the List view's paging; the Field view asks for every match in one page.
     search(viewFromSearchParams(searchParams) === "field" ? fieldRequest(request) : request);
   }, [location.key]);
 
-  function go(request: SearchRequest, state?: SearchNavigationState, nextView: ViewMode = view) {
-    const params = searchParamsFromRequest(request, nextView);
+  // The view the URL names stays through every search ("explicit wins"); without one the new search's own default applies,
+  // so adding a budget opens the Field and clearing it returns to the List.
+  function go(request: SearchRequest, state?: SearchNavigationState, nextView?: ViewMode) {
+    const resolved = nextView ?? explicitViewFromSearchParams(searchParams) ?? defaultView(request.targetBudget);
+    const params = searchParamsFromRequest(request, resolved, layout);
     // Re-running the search already in the URL replaces its history entry
     // instead of stacking a duplicate.
     const replace = params.toString() === searchParams.toString();
@@ -112,6 +123,11 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
     const merged: SearchRequest = { ...(listRequest ?? { ...form, page: 1 }), ...changes, page: 1 };
     setForm(formFromRequest(merged));
     go(merged);
+  }
+
+  // The Field's budget prompt is a re-filter, like the sentence's own blank it fills in.
+  function setBudget(targetBudget: string) {
+    searchWith({ targetBudget });
   }
 
   function clearFilter(field: FilterField) {
@@ -132,6 +148,15 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
     if (listRequest && next !== view) go(listRequest, { keepForm: true }, next);
   }
 
+  // The same homes laid out another way: only the URL changes, nothing is fetched.
+  function handleLayoutChange(next: LayoutMode) {
+    if (next === layout) return;
+    const params = new URLSearchParams(searchParams);
+    if (next === "grid") params.delete("layout");
+    else params.set("layout", next);
+    setSearchParams(params, { state: { keepForm: true, relayout: true } satisfies SearchNavigationState });
+  }
+
   // Like paging, this re-pages the results on screen and leaves the typed form
   // alone, except for its page size, which the next Search must keep.
   function handlePageSizeChange(pageSize: string) {
@@ -147,7 +172,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   // so List paging comes from the URL, which Field view leaves as the user had it.
   const listRequest: SearchRequest | null =
     dataRequest && dataIsField ? { ...dataRequest, page: urlRequest.page, pageSize: urlRequest.pageSize } : dataRequest;
-  const linkSearch = listRequest ? searchParamsFromRequest(listRequest, view).toString() : "";
+  const linkSearch = listRequest ? searchParamsFromRequest(listRequest, view, layout).toString() : "";
   // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
   const targetBudget = parseBudget((dataRequest ?? urlRequest).targetBudget);
 
@@ -160,7 +185,8 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
   const resultShape: ResultShape =
     view === "list" ? (listPage ? "view" : "other") : dataIsField ? "view" : fieldPlotsListPage ? "previous" : "other";
   // The alert's note promises results below; on the one path with none to show, it is left out.
-  const previousOnScreen = data !== null && !(view === "list" && listPage === null);
+  // The Field without a budget shows its budget prompt, not homes, so there is nothing "below" to point at.
+  const previousOnScreen = data !== null && !(view === "list" && listPage === null) && !(view === "field" && targetBudget === null);
 
   return (
     <>
@@ -202,7 +228,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
         <section className="container results-area" aria-label="Results" aria-live="polite" aria-busy={busy}>
           {busy && <p className="status">Loading listings…</p>}
 
-          {busy && !data && (view === "field" ? <FitField listings={[]} total={0} referenceDate="" budget={targetBudget} linkSearch="" busy /> : <ResultsSkeleton />)}
+          {busy && !data && (view === "field" ? <FitField listings={[]} total={0} referenceDate="" budget={targetBudget} linkSearch="" busy onSetBudget={setBudget} /> : <ResultsSkeleton layout={layout} />)}
 
           {data && dataRequest && (
             <>
@@ -213,6 +239,8 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                 view={view}
                 resultShape={resultShape}
                 onViewChange={handleViewChange}
+                layout={layout}
+                onLayoutChange={handleLayoutChange}
               >
                 {listPage && <Pagination result={listPage} busy={busy} onPageChange={handlePageChange} />}
               </ResultsHeader>
@@ -227,6 +255,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                   budget={targetBudget}
                   linkSearch={linkSearch}
                   busy={busy}
+                  onSetBudget={setBudget}
                 />
               ) : !listPage ? (
                 // The page lies past the homes the Field response holds, so there is nothing exact to show.
@@ -251,9 +280,10 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                 </div>
               ) : (
                 <ResultsIndex
-                  // A new search resets the rows (their photo carousels start at the first photo).
+                  // A new search resets the cards (their photo carousels start at the first photo).
                   key={linkSearch}
                   listings={listPage.items}
+                  layout={layout}
                   firstRank={(listPage.page - 1) * listPage.pageSize + 1}
                   referenceDate={listPage.referenceDate}
                   targetBudget={targetBudget}

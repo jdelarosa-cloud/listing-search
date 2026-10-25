@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { SearchResponse } from "../api/types";
 import { describePreviousHomes, formatNumber } from "../format";
-import { FIELD_PAGE_SIZE, PAGE_SIZE_OPTIONS, type ViewMode } from "../searchState";
+import { FIELD_PAGE_SIZE, PAGE_SIZE_OPTIONS, type LayoutMode, type ViewMode } from "../searchState";
 
 export type ResultShape = "view" | "other" | "previous";
 
@@ -23,6 +23,8 @@ interface ResultsHeaderProps {
    */
   resultShape: ResultShape;
   onViewChange: (view: ViewMode) => void;
+  layout: LayoutMode;
+  onLayoutChange: (layout: LayoutMode) => void;
   /** The pagination controls, laid out alongside the page size (List view only). */
   children?: ReactNode;
 }
@@ -48,7 +50,7 @@ function describeFieldRange(result: SearchResponse): string | null {
   return result.total > cap ? `Showing the top ${cap} of ${formatNumber(result.total)} homes` : null;
 }
 
-export function ResultsHeader({ result, pageSize, onPageSizeChange, view, resultShape, onViewChange, children }: ResultsHeaderProps) {
+export function ResultsHeader({ result, pageSize, onPageSizeChange, view, resultShape, onViewChange, layout, onLayoutChange, children }: ResultsHeaderProps) {
   const fieldRange =
     view !== "field" || resultShape === "other"
       ? null
@@ -76,6 +78,13 @@ export function ResultsHeader({ result, pageSize, onPageSizeChange, view, result
         </div>
         {view === "list" && (
           <>
+            <div className="view-toggle" role="group" aria-label="Layout">
+              {(["grid", "rows"] as const).map((option) => (
+                <button key={option} type="button" className="view-toggle__option" aria-pressed={layout === option} onClick={() => onLayoutChange(option)}>
+                  {option === "grid" ? "Grid" : "Rows"}
+                </button>
+              ))}
+            </div>
             <div className="page-size">
               <label htmlFor="pageSize">Per page</label>
               <select id="pageSize" name="pageSize" value={pageSize} onChange={(event) => onPageSizeChange(event.target.value)}>

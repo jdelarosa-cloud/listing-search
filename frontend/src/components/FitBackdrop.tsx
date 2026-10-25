@@ -8,19 +8,19 @@ export interface PlotMargin {
   left: number;
 }
 
-export interface PriceTick {
-  x: number;
-  label: string;
-}
-
 interface FitBackdropProps {
   width: number;
   height: number;
   margin: PlotMargin;
-  /** The target budget; null draws the no-budget plot (price ticks instead of zones and crosshair). */
+  /** The target budget; null draws only the frame and the age grid (or the ghost, below). */
   budget: number | null;
-  /** No-budget x axis: the cheapest and dearest home's position and price. */
-  priceTicks?: PriceTick[];
+  /** With no budget, draw the zone lines and crosshair in faint hairlines, unlabelled, behind a budget prompt. */
+  ghost?: boolean;
+  /**
+   * Homes are drawn over the plot and spill up to 12 px past its edges, so every label sits outside that band:
+   * age labels left of the plot (the left margin must hold them), zone and axis labels pushed further out.
+   */
+  outside?: boolean;
   /** Counts up each time a budget first appears, replaying the crosshair pulse. */
   pulse?: number;
   /** The rendered size of the labels, in px (the `.fit-text` font size), to judge which labels fit. */
@@ -45,15 +45,23 @@ function firstFitting(options: string[][], xs: number[], charWidth: number, righ
  * `width` x `height` px space. Shared by the full field and the detail page's
  * mini field so both draw the scoring model identically.
  */
-export function FitBackdrop({ width, height, margin, budget, priceTicks = [], pulse = 0, textSize = 11 }: FitBackdropProps) {
+export function FitBackdrop({ width, height, margin, budget, ghost = false, outside = false, pulse = 0, textSize = 11 }: FitBackdropProps) {
   const left = margin.left;
   const top = margin.top;
   const plotWidth = Math.max(width - margin.left - margin.right, 1);
   const plotHeight = Math.max(height - margin.top - margin.bottom, 1);
   const px = (x: number) => left + x * plotWidth;
   const py = (y: number) => top + y * plotHeight;
-  const axisY = top + plotHeight + 18;
   const charWidth = MONO_ADVANCE * textSize;
+  const spill = outside ? 6 : 0;
+  const axisY = top + plotHeight + 18 + spill;
+  const zoneY = top - 7 - spill;
+  // Wide margin: the full age labels; narrow (a phone): the short forms.
+  const roomyAges = !outside || left >= 18 + "180+ days".length * charWidth;
+  const ageLabel = (full: string, short: string) => (roomyAges ? full : short);
+  const ageX = outside ? left - 16 : left + 6;
+  const ageAnchor = outside ? "end" : "start";
+  const ageClass = outside ? "fit-text fit-text--muted" : "fit-text fit-text--muted fit-text--halo";
 
   // Zone labels sit where each line meets the top edge, above the plot: "80% fit" on each when there is room,
   // then only on the first, then bare percents.
@@ -74,7 +82,7 @@ export function FitBackdrop({ width, height, margin, budget, priceTicks = [], pu
   // beside its first line, and "60 days" beside its second unless that grid line is far enough below it.
   const caption = budget === null ? null : ["your target", `${budgetLabel} · listed today`];
   const captionY = [top + 21, top + 21 + Math.round(textSize * 1.1)];
-  const clearsLeftLabel = (text: string, label: string) => px(0.5) - (text.length * charWidth) / 2 >= left + 6 + label.length * charWidth + LABEL_GAP;
+  const clearsLeftLabel = (text: string, label: string) => outside || px(0.5) - (text.length * charWidth) / 2 >= left + 6 + label.length * charWidth + LABEL_GAP;
   const showCaption =
     caption !== null &&
     clearsLeftLabel(caption[0], "listed today") &&
@@ -86,17 +94,23 @@ export function FitBackdrop({ width, height, margin, budget, priceTicks = [], pu
       {[60, 120].map((days) => (
         <g key={days}>
           <line className="fit-grid" x1={left} x2={left + plotWidth} y1={py(days / RECENCY_WINDOW_DAYS)} y2={py(days / RECENCY_WINDOW_DAYS)} />
-          <text className="fit-text fit-text--muted fit-text--halo" x={left + 6} y={py(days / RECENCY_WINDOW_DAYS) - 4}>
-            {days} days
-          </text>
+          {!ghost && (
+            <text className={ageClass} x={ageX} y={py(days / RECENCY_WINDOW_DAYS) + (outside ? 4 : -4)} textAnchor={ageAnchor}>
+              {ageLabel(`${days} days`, `${days}d`)}
+            </text>
+          )}
         </g>
       ))}
-      <text className="fit-text fit-text--muted fit-text--halo" x={left + 6} y={top + 13}>
-        listed today
-      </text>
-      <text className="fit-text fit-text--muted fit-text--halo" x={left + 6} y={top + plotHeight - 6}>
-        180+ days
-      </text>
+      {!ghost && (
+        <>
+          <text className={ageClass} x={ageX} y={top + (outside ? 4 : 13)} textAnchor={ageAnchor}>
+            {ageLabel("listed today", "today")}
+          </text>
+          <text className={ageClass} x={ageX} y={top + plotHeight + (outside ? 4 : -6)} textAnchor={ageAnchor}>
+            {ageLabel("180+ days", "180d+")}
+          </text>
+        </>
+      )}
 
       {budget !== null ? (
         <>
@@ -106,7 +120,7 @@ export function FitBackdrop({ width, height, margin, budget, priceTicks = [], pu
             return (
               <g key={level}>
                 <polyline className="fit-zone" points={points.map((p) => `${px(p.x).toFixed(1)},${py(p.y).toFixed(1)}`).join(" ")} />
-                <text className="fit-text fit-text--muted" x={px(points[points.length - 1].x)} y={top - 7} textAnchor="middle">
+                <text className="fit-text fit-text--muted" x={px(points[points.length - 1].x)} y={zoneY} textAnchor="middle">
                   {label}
                 </text>
               </g>
@@ -133,19 +147,15 @@ export function FitBackdrop({ width, height, margin, budget, priceTicks = [], pu
           </text>
         </>
       ) : (
-        priceTicks.map((tick, index) => (
-          <g key={index}>
-            <line className="fit-grid" x1={px(tick.x)} x2={px(tick.x)} y1={top + plotHeight} y2={top + plotHeight + 5} />
-            <text
-              className="fit-text fit-text--ink"
-              x={px(tick.x)}
-              y={axisY}
-              textAnchor={priceTicks.length === 1 ? "middle" : index === 0 ? "start" : "end"}
-            >
-              {tick.label}
-            </text>
-          </g>
-        ))
+        ghost && (
+          <>
+            {FIT_CONTOURS.map((level, index) => (
+              <polyline key={level} className="fit-ghost" points={zoneTops[index].map((p) => `${px(p.x).toFixed(1)},${py(p.y).toFixed(1)}`).join(" ")} />
+            ))}
+            <line className="fit-ghost" x1={px(0.5)} x2={px(0.5)} y1={top} y2={top + plotHeight} />
+            <line className="fit-ghost" x1={left} x2={left + plotWidth} y1={top} y2={top} />
+          </>
+        )
       )}
     </>
   );

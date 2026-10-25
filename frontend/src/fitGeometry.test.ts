@@ -10,8 +10,6 @@ import {
   NUDGE_LIMIT,
   nudgeOverlaps,
   placeByBudget,
-  priceScale,
-  xForPrice,
 } from "./fitGeometry";
 import { daysBetween } from "./format";
 
@@ -85,20 +83,6 @@ describe("fit zones", () => {
         if (point.y < 1 || level === 0.8) expect(fitAt(point.x - 0.5, point.y * 180)).toBeCloseTo(level, 9);
       }
     }
-  });
-});
-
-describe("without a budget", () => {
-  it("scales absolute price across the results, padded 5 % of the span each side", () => {
-    const scale = priceScale([450000, 525000, 550000]);
-    expect(scale.low).toBeCloseTo(450000 - 5000, 6);
-    expect(scale.high).toBeCloseTo(550000 + 5000, 6);
-    expect(xForPrice(450000, scale)).toBeCloseTo(5 / 110, 10);
-    expect(xForPrice(550000, scale)).toBeCloseTo(105 / 110, 10);
-  });
-
-  it("centres a lone price", () => {
-    expect(xForPrice(450000, priceScale([450000]))).toBe(0.5);
   });
 });
 

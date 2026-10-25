@@ -1,15 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { budgetDelta, nudgeOverlaps, placeByBudget, priceScale, xForPrice, yForDays } from "../fitGeometry";
+import { budgetDelta, nudgeOverlaps, placeByBudget } from "../fitGeometry";
 import { daysBetween, describeListed, describePreviousHomes, formatPercent, formatPrice, listingPath } from "../format";
 import { useElementSize } from "../hooks/useElementSize";
-import { FitBackdrop, type PlotMargin, type PriceTick } from "./FitBackdrop";
+import { FitBackdrop, type PlotMargin } from "./FitBackdrop";
 import { FocusCard } from "./FocusCard";
 
-const MARGIN: PlotMargin = { top: 24, right: 12, bottom: 30, left: 12 };
+// Homes spill 12 px past the plot's edges, so the labels live outside that band: the age labels in the left
+// margin (full words when the plot is wide enough, short forms on a phone), the zone and axis labels above and below.
+const WIDE_PLOT = 520;
+// The ghost has no labels, so it keeps the narrow left margin.
+function marginFor(width: number, labelled: boolean): PlotMargin {
+  return { top: 30, right: 12, bottom: 36, left: !labelled ? 12 : width >= WIDE_PLOT ? 96 : 52 };
+}
+const NO_HOMES: ListingResult[] = [];
 const GLIDE_MS = 400;
 const FALLBACK_SIZE = { width: 640, height: 427 };
 
@@ -29,6 +36,8 @@ interface FitFieldProps {
   linkSearch: string;
   /** A newer search is loading: the homes stay, dimmed, until it replaces them. */
   busy: boolean;
+  /** Called with the budget typed into the prompt that shows when there is none. */
+  onSetBudget: (targetBudget: string) => void;
 }
 
 /** Where a home was put: fractions of the plot, plus its overlap nudge in px. */
@@ -49,10 +58,10 @@ function homeName(listing: ListingResult, budget: number | null, days: number): 
   return parts.join(", ");
 }
 
-function summary(listings: ListingResult[], total: number, budget: number | null, firstRank: number | null): string {
+function summary(listings: ListingResult[], total: number, budget: number, firstRank: number | null): string {
   const best = listings[0];
   const count = listings.length;
-  const against = budget === null ? "by price" : `by price against your ${formatPrice(budget)} budget`;
+  const against = `by price against your ${formatPrice(budget)} budget`;
   const bestFit = `${best.address}, ${formatPercent(best.relevanceScore)}`;
   if (firstRank !== null) {
     return `${describePreviousHomes(count, firstRank, total)}, plotted ${against} and by days listed. ${count < total ? "Best fit shown" : "Best fit"}: ${bestFit}.`;
@@ -61,9 +70,13 @@ function summary(listings: ListingResult[], total: number, budget: number | null
   return `${plotted} plotted ${against} and by days listed. Best fit: ${bestFit}.`;
 }
 
-export function FitField({ listings, total, firstRank = null, referenceDate, budget, linkSearch, busy }: FitFieldProps) {
+export function FitField({ listings: given, total, firstRank = null, referenceDate, budget, linkSearch, busy, onSetBudget }: FitFieldProps) {
   const navigate = useNavigate();
+  // Without a budget there is nothing to plot against: the field is a ghost behind the budget prompt.
+  const listings = budget === null ? NO_HOMES : given;
   const [plotRef, size] = useElementSize<HTMLDivElement>(FALLBACK_SIZE);
+  const margin = marginFor(size.width, budget !== null);
+  const [budgetText, setBudgetText] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   // A touch tap focuses (and so selects) before its click, so what the tap found is noted when it lands.
@@ -77,31 +90,31 @@ export function FitField({ listings, total, firstRank = null, referenceDate, bud
     previousBudget.current = budget;
   }, [budget]);
 
-  const plotWidth = Math.max(size.width - MARGIN.left - MARGIN.right, 1);
-  const plotHeight = Math.max(size.height - MARGIN.top - MARGIN.bottom, 1);
+  const plotWidth = Math.max(size.width - margin.left - margin.right, 1);
+  const plotHeight = Math.max(size.height - margin.top - margin.bottom, 1);
 
-  const { homes, ticks } = useMemo(() => {
-    const scale = budget === null && listings.length > 0 ? priceScale(listings.map((listing) => listing.price)) : null;
+  const homes = useMemo(() => {
     const placed = listings.map((listing) => {
       const days = daysBetween(listing.listedDate, referenceDate);
-      const delta = budget === null ? null : budgetDelta(listing.price, budget);
-      const placement = delta !== null ? placeByBudget(delta, days) : { x: xForPrice(listing.price, scale!), y: yForDays(days), offEdge: null };
-      return { listing, days, delta, ...placement };
+      const delta = budgetDelta(listing.price, budget!);
+      return { listing, days, delta, ...placeByBudget(delta, days) };
     });
     const nudges = nudgeOverlaps(
       placed.map((home) => ({ key: home.listing.key, x: home.x, y: home.y })),
       plotWidth,
       plotHeight,
     );
-    const priceTicks: PriceTick[] = [];
-    if (scale) {
-      const prices = placed.map((home) => home.listing.price);
-      const cheapest = Math.min(...prices);
-      const dearest = Math.max(...prices);
-      priceTicks.push({ x: xForPrice(cheapest, scale), label: formatPrice(cheapest) });
-      if (dearest !== cheapest) priceTicks.push({ x: xForPrice(dearest, scale), label: formatPrice(dearest) });
-    }
-    return { homes: placed.map((home) => ({ ...home, nudge: nudges.get(home.listing.key)! })), ticks: priceTicks };
+    // A nudge never carries a home's centre out of the plot, so no home spills more than its own radius past an edge.
+    return placed.map((home) => {
+      const nudge = nudges.get(home.listing.key)!;
+      return {
+        ...home,
+        nudge: {
+          dx: Math.min(Math.max(home.x * plotWidth + nudge.dx, 0), plotWidth) - home.x * plotWidth,
+          dy: Math.min(Math.max(home.y * plotHeight + nudge.dy, 0), plotHeight) - home.y * plotHeight,
+        },
+      };
+    });
   }, [listings, referenceDate, budget, plotWidth, plotHeight]);
 
   // React moves a reordered home's button in the DOM, which cancels a CSS transition on it, so the glide
@@ -161,6 +174,11 @@ export function FitField({ listings, total, firstRank = null, referenceDate, bud
   );
   const selected = listings[selectedIndex];
 
+  function handleBudgetSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (budgetText.trim() !== "") onSetBudget(budgetText);
+  }
+
   function select(index: number) {
     setSelectedKey(listings[index].key);
   }
@@ -204,18 +222,42 @@ export function FitField({ listings, total, firstRank = null, referenceDate, bud
 
   return (
     <div className="fit-field">
-      {selected && <p className="visually-hidden">{summary(listings, total, budget, firstRank)}</p>}
+      {selected && budget !== null && <p className="visually-hidden">{summary(listings, total, budget, firstRank)}</p>}
       <div className="fit-field__layout">
-        <div className={busy ? "fit-plot fit-plot--busy" : "fit-plot"} ref={plotRef}>
+        <div className={["fit-plot", busy && "fit-plot--busy", budget === null && "fit-plot--ghost"].filter(Boolean).join(" ")} ref={plotRef}>
           <svg className="fit-plot__svg" viewBox={`0 0 ${size.width} ${size.height}`} aria-hidden="true" focusable="false">
-            <FitBackdrop width={size.width} height={size.height} margin={MARGIN} budget={budget} priceTicks={ticks} pulse={pulse} />
+            <FitBackdrop width={size.width} height={size.height} margin={margin} budget={budget} ghost={budget === null} outside pulse={pulse} />
           </svg>
-          {budget === null && listings.length > 0 && <p className="fit-plot__prompt">Add a budget to see your fit zones.</p>}
+          {budget === null && (
+            <form
+              className={busy ? "fit-budget fit-budget--waiting" : "fit-budget"}
+              style={{ left: margin.left + plotWidth / 2, top: margin.top + plotHeight / 2 }}
+              onSubmit={handleBudgetSubmit}
+              noValidate
+            >
+              <p className="fit-budget__title">Plot homes around your budget</p>
+              <div className="fit-budget__row">
+                <input
+                  className="fit-budget__input"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  aria-label="Budget to plot around"
+                  placeholder="$500,000"
+                  value={budgetText}
+                  onChange={(event) => setBudgetText(event.target.value)}
+                />
+                <button type="submit" className="button button--primary fit-budget__submit">
+                  Show fit
+                </button>
+              </div>
+            </form>
+          )}
           <div
             className="fit-plot__homes"
             role="group"
             aria-label="Homes by fit"
-            style={{ inset: `${MARGIN.top}px ${MARGIN.right}px ${MARGIN.bottom}px ${MARGIN.left}px` }}
+            style={{ inset: `${margin.top}px ${margin.right}px ${margin.bottom}px ${margin.left}px` }}
           >
             {homes.map((home, index) => {
               const { listing } = home;
@@ -270,6 +312,10 @@ export function FitField({ listings, total, firstRank = null, referenceDate, bud
             linkSearch={linkSearch}
             onStep={step}
           />
+        ) : budget === null ? (
+          <div className="focus-card focus-card--hint">
+            <p>Set a budget to compare homes.</p>
+          </div>
         ) : (
           <div className="focus-card focus-card--empty" aria-hidden="true" />
         )}

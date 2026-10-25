@@ -1,11 +1,17 @@
 import type { SearchFormValues, SearchRequest, SearchResponse } from "./api/types";
 import { formatMoneyText } from "./format";
 
-export const DEFAULT_PAGE_SIZE = "10";
-export const PAGE_SIZE_OPTIONS = ["5", "10", "25", "50"];
+export const DEFAULT_PAGE_SIZE = "12";
+export const PAGE_SIZE_OPTIONS = ["6", "12", "24", "48"];
 
 export type ViewMode = "field" | "list";
-export const DEFAULT_VIEW: ViewMode = "field";
+export type LayoutMode = "grid" | "rows";
+export const DEFAULT_LAYOUT: LayoutMode = "grid";
+
+/** The view a search opens in when the URL does not say: the Field needs a budget to mean anything, so List until one is set. */
+export function defaultView(targetBudget: string): ViewMode {
+  return targetBudget.trim() === "" ? "list" : "field";
+}
 
 /** The API's page-size cap. Never a List option, so a response with this page size is a Field response. */
 export const FIELD_PAGE_SIZE = "100";
@@ -25,10 +31,15 @@ export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "ke
 
 /**
  * The page URL's query string for a search: filters trimmed and blanks left
- * out, page size and page only when they differ from the defaults, so the
- * plain unfiltered search is just "/".
+ * out, page size, page, view and layout only when they differ from the
+ * defaults (the view's default depends on the budget), so the plain
+ * unfiltered search is just "/".
  */
-export function searchParamsFromRequest(request: SearchRequest, view: ViewMode = DEFAULT_VIEW): URLSearchParams {
+export function searchParamsFromRequest(
+  request: SearchRequest,
+  view: ViewMode = defaultView(request.targetBudget),
+  layout: LayoutMode = DEFAULT_LAYOUT,
+): URLSearchParams {
   const params = new URLSearchParams();
   for (const field of FILTER_FIELDS) {
     const value = request[field].trim();
@@ -36,12 +47,23 @@ export function searchParamsFromRequest(request: SearchRequest, view: ViewMode =
   }
   if (request.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", request.pageSize);
   if (request.page !== 1) params.set("page", String(request.page));
-  if (view !== DEFAULT_VIEW) params.set("view", view);
+  if (view !== defaultView(request.targetBudget)) params.set("view", view);
+  if (layout !== DEFAULT_LAYOUT) params.set("layout", layout);
   return params;
 }
 
+/** The view the URL asks for, if it names one. */
+export function explicitViewFromSearchParams(params: URLSearchParams): ViewMode | null {
+  const view = params.get("view");
+  return view === "list" || view === "field" ? view : null;
+}
+
 export function viewFromSearchParams(params: URLSearchParams): ViewMode {
-  return params.get("view") === "list" ? "list" : DEFAULT_VIEW;
+  return explicitViewFromSearchParams(params) ?? defaultView(params.get("targetBudget") ?? "");
+}
+
+export function layoutFromSearchParams(params: URLSearchParams): LayoutMode {
+  return params.get("layout") === "rows" ? "rows" : DEFAULT_LAYOUT;
 }
 
 /** What the Field view actually asks the API for: the same filters, every match in one page. */

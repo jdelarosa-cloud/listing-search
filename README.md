@@ -86,19 +86,19 @@ cd backend
 pytest
 ```
 
-Frontend (241 tests: the fit field's geometry (placement, clamping, contours, no-budget scale, overlap nudging), the Field / List views and the `view` URL parameter, API client for search and single listing, search state in the URL,
-formatting helpers (including the reason line and facts line), rows, the sentence search, filter submission, pagination, browser Back, validation error,
+Frontend (253 tests: the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
+formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
 ids, the not-found page, the embedded location map, detail page fields / photos / score explanation from the server's
 budget / screen-reader score breakdown / 404 / errors, the percent fit badge and its bars,
 the results header sentence, the `x` clear buttons, auto-sizing blanks, rank numbers across
-pages, the Per page select, skeleton loading and the
+pages, the Per page select (6 / 12 / 24 / 48), skeleton loading and the
 photo shimmer, price per square foot, the actionable empty states, the detail photo
 carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
-exposed), the row carousel (arrows that do not navigate, swipe that does not open the
-listing, one image per row, no button inside a link) and the `useCarousel` / `useSwipe`
-hooks), the fit field (selection by hover, focus, arrow keys, Home / End and swipe, Enter and tap to open, accessible names, the no-budget variant, glide and pulse, an interrupted glide continuing from where the home is, and the previous results kept, in the new view, when the request after a Field / List switch fails) and the detail page's mini field, plus type checking and a production build:
+exposed), the card carousel (arrows that do not navigate, swipe that does not open the
+listing, one image per card, no button inside a link; compact rows have a static thumbnail and no carousel buttons) and the `useCarousel` / `useSwipe`
+hooks), the fit field (selection by hover, focus, arrow keys, Home / End and swipe, Enter and tap to open, accessible names, the budget prompt shown without a budget, glide and pulse, an interrupted glide continuing from where the home is, and the previous results kept, in the new view, when the request after a Field / List switch fails) and the detail page's mini field, plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -406,14 +406,15 @@ frontend/
   src/
     main.tsx                    BrowserRouter around App
     App.tsx                     routes (/ and /listing/:source/:id); the search page: URL <->
-                                form state, submit / reset / page changes, error alerts
+                                form state, submit / reset / page changes, view and layout
+                                switches, error alerts
     App.test.tsx                the search page and routing, driven through the real App
-    searchState.ts              search <-> page-URL query string (filters, paging, `view`), form
-                                defaults, the Field request (page 1, 100 per page)
+    searchState.ts              search <-> page-URL query string (filters, paging, `view`,
+                                `layout`), the budget-dependent default view, form defaults, the
+                                Field request (page 1, 100 per page)
     searchState.test.ts
     fitGeometry.ts              the scoring model as pure geometry: price and age to x / y,
-                                clamping, 80 / 60 / 40 % contours, no-budget price scale,
-                                overlap nudging
+                                clamping, 80 / 60 / 40 % contours, overlap nudging
     fitGeometry.test.ts
     format.ts                   price, price per sq ft, score as a percent or to 3 decimals
                                 (rounded here only), typed money, the reason and facts lines,
@@ -432,25 +433,29 @@ frontend/
     components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
     components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
     components/ResultsHeader.tsx  "4 homes fit · sorted by fit", the Field | List toggle; in List the
-                                range and page and Per page; in Field the "top 100 of N" note
+                                Grid | Rows toggle, range and page and Per page; in Field the
+                                "top 100 of N" note
     components/FitField.tsx     the fit field: homes as buttons over an SVG, selection, keyboard,
-                                touch, glide, the focus card beside it
+                                touch, glide, the focus card beside it; with no budget, a ghosted
+                                plot and the "Plot homes around your budget" prompt
     components/FitBackdrop.tsx  the SVG axes, fit zones and crosshair, shared by the field and
                                 the detail page's mini field
     components/FocusCard.tsx    the selected home: photo carousel, address, price, facts, fit,
                                 reason, "Open home", swipe to the next home
     components/MiniFitField.tsx one home on the same field, on the detail page (no interaction)
-    components/ResultsSkeleton.tsx  six shimmering placeholder rows before the first results
-    components/ResultsIndex.tsx the ranked list of rows, dimmed while a search loads
+    components/ResultsSkeleton.tsx  six shimmering placeholders (cards or rows) before the first results
+    components/ResultsIndex.tsx the ranked homes as a card grid or compact rows, dimmed while a search loads
     components/EmptyResults.tsx no-match state with Clear city / Widen price range /
                                 Clear keyword / Reset all filters
-    components/ListingRow.tsx   one result row: rank, photo, address and place, facts, price, fit
-                                badge, reason line
+    components/ListingCard.tsx  one home as a grid card: carousel photo with rank, address and
+                                place, price and fit, facts, reason line
+    components/ListingRow.tsx   one home as a compact row: rank, static thumbnail, address and
+                                place, facts, price, fit badge, reason line
     components/FitBadge.tsx     the fit percent badge and the score bar (ScoreBar)
     components/ListingPhoto.tsx photo that shimmers until loaded, initials fallback; pending /
                                 sold ribbon
     components/PhotoCarousel.tsx detail-page carousel: sliding stage, arrows, thumbnails, keyboard, swipe
-    components/CardCarousel.tsx  the photo area of a result row: one photo, hover arrows, dots, swipe
+    components/CardCarousel.tsx  the photo area of a result card: one photo, hover arrows, dots, swipe
     hooks/useCarousel.ts        useCarousel (index, wraps, clamps) and useSwipe (pointer swipe)
     components/LocationMap.tsx  OpenStreetMap embed iframe, shimmer until loaded, coordinates and
                                 "Open larger map" link
@@ -506,19 +511,33 @@ header, the page title and this README); the score is called **"fit"** everywher
   `aria-invalid` and a wavy signal-ink underline, and the messages are listed under the
   sentence in a `role="alert"` box that also says the rows below are from the previous
   search.
-- **Results as an index**: one home per row (`No.`, photo, address and place, facts, price,
-  fit), not a card grid: rank in Instrument Serif ("01"; page 2 of 10 starts at "11"), a 4:3
-  200 px thumbnail with the card carousel, address in serif 24 px with the stretched link,
-  facts in mono ("3 bd · 2 ba · 1,450 sq ft · $362/sq ft"), price, "84% fit" with a bar (ink
-  track, signal fill) and a one-line reason: "$25k over · listed 53 days ago" in signal-ink
-  when over budget, cobalt-ink when under, ink when exact or without a budget ("listed
-  today" for 0 days). Days are counted from the response's `referenceDate`. A "Pending" or
-  "Sold" listing carries an ink-outlined pill on its photo. A hairline separates the rows,
-  an ink rule sits above the first, and a hovered row turns surface white. Below 640 px the
-  photo goes full width above the text; between 640 and 960 px the price and fit drop under
-  the address.
-- **The fit field** (the default view; `view=list` in the URL switches to the index, and
-  the toggle in the results header changes it without touching the typed form). It plots
+- **Results as cards or rows**: List mode has a **Grid | Rows** switch beside Per page (a
+  segmented control like Field | List; the choice is `layout=rows` in the URL, Grid is the
+  default and unwritten, and switching it is a re-view: the typed form and page stay and no
+  request is made). The **grid** shows three columns from 1024 px, two from 640 px, one below
+  (16 px gaps, 20 from 1024 px): each card has a 4:3 photo with the card carousel, the rank
+  ("01"; page 2 of 12 starts at "13") in Instrument Serif on a small paper pill top-left and
+  the Pending / Sold pill top-right, then the address in serif 20 px with the stretched link,
+  the place in muted Geist, price and "84% fit" with its bar on one line, facts in mono ("3
+  bd · 2 ba · 1,450 sq ft · $362/sq ft") and a one-line reason ("$25k over · listed 53 days
+  ago": signal-ink when over budget, cobalt-ink when under, ink when exact or without a
+  budget; "listed today" for 0 days). Cards are white with a 1 px hairline border, a 6 px
+  radius and no shadow; hover turns the border ink. **Rows** are compact: rank, a 96 x 72
+  static thumbnail (a link, no carousel), address with the place inline, facts, price, fit and
+  reason on one line from 1024 px (about 84 px a row, so about nine homes under the results
+  header on a 900 px screen), the reason under the facts from 768 px, and two stacked lines
+  below that. Hairlines separate rows, an ink rule sits above the first and a hovered row turns
+  surface white. Days are counted from the response's `referenceDate`. Per page offers 6 / 12
+  / 24 / 48 (default 12, so the 3- and 2-column grids fill evenly; the API's own default stays
+  10 and the page sends its size explicitly).
+- **Default view**: no budget opens the List (the grid), a budget opens the Field. `view` is
+  written to the URL only when it differs from that default (`view=field` without a budget,
+  `view=list` with one), and an explicit `view` survives later searches: adding a budget on a
+  page with no `view` moves to the Field, `/?targetBudget=500000&view=list` stays List, and
+  clearing the budget with its `x` from the default Field returns to the List. The Field |
+  List toggle is always shown.
+- **The fit field** (the default view once a budget is set; the toggle in the results header
+  changes the view without touching the typed form). It plots
   every match by price against the budget and by days listed, and its geometry **is** the
   scoring model in `backend/app/scoring.py`, so the picture cannot disagree with the numbers:
   - **x** is price relative to the target budget, Δ = (price − budget) / budget, from −50 % to
@@ -538,8 +557,17 @@ header, the page title and this README); the score is called **"fit"** everywher
     more than 12 px), so near-twins like A2 and B8 stay individually clickable. In a crowded
     field a nudge can put a home a few pixels across a zone line, but its exact fit is always
     in its label, its accessible name and the focus card.
-  - **Without a budget** x becomes absolute price across the results (padded 5 %), there is no
-    crosshair or zones, and the plot says "Add a budget to see your fit zones."
+  - **Without a budget** (only reachable by choosing Field) there is nothing to plot against:
+    the backdrop is ghosted (crosshair and zone lines in hairline, no labels, no homes) and a
+    panel on it asks "Plot homes around your budget" with an inline money input (accessible
+    name "Budget to plot around", never the sentence's "Target budget (USD)") and an ink "Show
+    fit" button. Submitting is a re-filter like the sentence's own: the sentence's budget blank
+    fills in, the URL gains `targetBudget`, the search starts again from page 1 and the Field
+    draws. The focus card area says "Set a budget to compare homes."
+  - **Axis labels stay clear of homes**: homes spill up to 12 px past the plot edge (their
+    centres never leave it), so the age labels ("listed today", "60 days", "120 days", "180+
+    days"; "today", "60d", "120d", "180d+" on a phone) sit in a left margin outside the plot,
+    and the zone and budget labels sit further above and below it.
   - It is an SVG (axes, zones, crosshair, labels in Geist Mono) with the homes as absolutely
     positioned HTML `<button>`s over it, so each is a real control. Each button's name reads
     "456 Oak Ave, $525,000, 84% fit, $25,000 over budget, listed 53 days ago"; a visually
@@ -584,14 +612,14 @@ header, the page title and this README); the score is called **"fit"** everywher
   End on the focused carousel, swipe, and a polite live announcement; the current photo and
   its neighbours load eagerly and slides beyond them are marked lazy, but the thumbnail strip
   uses the same full-size images, so the detail page fetches all seven photos (about 1.4 MB
-  for A2) while each row fetches one. Result rows render only the current photo (so a page of
-  10 rows requests 10 images), with 32 px arrows that appear on hover or focus (always
-  visible on touch screens), seven dots and swipe. The row is an `<article>` whose address
+  for A2) while each card fetches one. Result cards render only the current photo (so a page of
+  12 cards requests 12 images; compact rows load one static thumbnail each), with 32 px arrows that appear on hover or focus (always
+  visible on touch screens), seven dots and swipe. The card is an `<article>` whose address
   link is stretched over it and an empty, non-focusable link overlays the photo (so
   middle-click, the context menu and the URL preview work there too), and no button sits
   inside an `<a>`. The slide animation is off under `prefers-reduced-motion`.
 - **Motion**: only the carousel slide and the loading shimmer, both off under
   `prefers-reduced-motion`.
-- **Skeleton loading**: until the first results arrive, six placeholder rows in the shape of
-  a result row, hairline with a slow left-to-right shimmer; a later search dims the rows on
-  screen to 55 % instead. Photos shimmer the same way until loaded, then fade in over 200 ms.
+- **Skeleton loading**: until the first results arrive, six placeholders in the shape of the
+  chosen layout (cards or rows), hairline with a slow left-to-right shimmer; a later search
+  dims the homes on screen to 55 % instead. Photos shimmer the same way until loaded, then fade in over 200 ms.

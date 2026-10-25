@@ -2,12 +2,12 @@ import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
 import { describeFacts, describeReason, formatPrice, listingPath } from "../format";
-import { CardCarousel } from "./CardCarousel";
 import { FitBadge } from "./FitBadge";
+import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
 
 interface ListingRowProps {
   listing: ListingResult;
-  /** 1-based position in the whole result set, so page 2 of 10 starts at 11. */
+  /** 1-based position in the whole result set, so page 2 of 12 starts at 13. */
   rank: number;
   /** The date recency was measured from; the reason line counts days back from it. */
   referenceDate: string;
@@ -17,6 +17,7 @@ interface ListingRowProps {
   linkSearch: string;
 }
 
+/** One home as a compact row in the List: a static first photo instead of the card's carousel. */
 export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSearch }: ListingRowProps) {
   const to = { pathname: listingPath(listing), search: linkSearch };
   const reason = describeReason(listing.price, listing.listedDate, referenceDate, listing.scoreBreakdown.budget === null ? null : targetBudget);
@@ -25,8 +26,12 @@ export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSea
       <span className="listing-row__no" aria-hidden="true">
         {String(rank).padStart(2, "0")}
       </span>
-      <CardCarousel listing={listing} to={to} />
-      <div className="listing-row__main">
+      {/* The address link is the row's accessible link; this one makes the thumbnail a real link too, without a second tab stop. */}
+      <Link to={to} tabIndex={-1} aria-hidden="true" draggable={false} className="listing-row__thumb">
+        <ListingPhoto photo={listing.photos[0]} listing={listing} />
+        <StatusRibbon status={listing.status} />
+      </Link>
+      <div className="listing-row__head">
         <h2 className="listing-row__address">
           <Link className="listing-row__link" to={to}>
             {listing.address}
@@ -35,13 +40,13 @@ export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSea
         <p className="listing-row__place">
           {listing.city}, {listing.state} {listing.zip}
         </p>
-        <p className="listing-row__facts">{describeFacts(listing)}</p>
       </div>
-      <div className="listing-row__side">
-        <p className="listing-row__price">{formatPrice(listing.price)}</p>
+      <p className="listing-row__facts">{describeFacts(listing)}</p>
+      <p className="listing-row__price">{formatPrice(listing.price)}</p>
+      <div className="listing-row__fit">
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
-        <p className={`listing-row__reason listing-row__reason--${reason.tone}`}>{reason.text}</p>
       </div>
+      <p className={`listing-row__reason listing-row__reason--${reason.tone}`}>{reason.text}</p>
     </article>
   );
 }
