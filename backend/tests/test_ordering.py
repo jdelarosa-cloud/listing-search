@@ -167,12 +167,44 @@ def _tie_heavy_listings():
     ]
 
 
+def _fractional_listings():
+    # f1 / f2 and f3 / f4 are each $315.55 and $348.02 a sq ft as decimals, but not as the doubles the prices are:
+    # Fraction(price) / sqft puts f1 before f2 and f3 before f4, while the doubles' cross products are equal
+    # (493520.2 * 1746 == 550950.3 * 1564 in floating point), so comparing those would fall to the fit order,
+    # which here puts f2 and f4 first. f5 / f6 and f7 / f8 are exact ties (a price doubled with its size), and
+    # f9 / f10 differ by a cent and have no size.
+    d = REFERENCE_DATE
+    return [
+        make_listing(id="f1", source="MLS_A", price=493_520.2, sqft=1564, listed_date=d - timedelta(days=120)),
+        make_listing(id="f2", source="MLS_A", price=550_950.3, sqft=1746, listed_date=d),
+        make_listing(id="f3", source="MLS_B", price=494_536.42, sqft=1421, listed_date=d - timedelta(days=150)),
+        make_listing(id="f4", source="MLS_B", price=468_086.9, sqft=1345, listed_date=d),
+        make_listing(id="f5", source="MLS_A", price=250_000.25, sqft=1000, listed_date=d - timedelta(days=3)),
+        make_listing(id="f6", source="MLS_B", price=500_000.5, sqft=2000, listed_date=d - timedelta(days=3)),
+        make_listing(id="f7", source="MLS_A", price=333_333.33, sqft=1000, listed_date=d - timedelta(days=7)),
+        make_listing(id="f8", source="MLS_A", price=666_666.66, sqft=2000, listed_date=d - timedelta(days=7)),
+        make_listing(id="f9", source="MLS_B", price=500_000.01, sqft=0, listed_date=d - timedelta(days=40)),
+        make_listing(id="f10", source="MLS_B", price=500_000.02, sqft=0, listed_date=d - timedelta(days=10)),
+    ]
+
+
+def test_fractional_prices_per_sqft_order_by_the_exact_quotient_of_the_doubles():
+    items = [ScoredListing(l, score_listing(l, 500_000, REFERENCE_DATE)) for l in _fractional_listings()]
+    by_id = {item.listing.id: item.listing for item in items}
+    for first, second in (("f1", "f2"), ("f3", "f4")):
+        a, b = by_id[first], by_id[second]
+        assert a.price * b.sqft == b.price * a.sqft  # the float cross products tie...
+        assert ids(rank(items)).index(second) < ids(rank(items)).index(first)  # ...and the fit order would put `second` first
+    assert ids(order(items, "price_per_sqft_asc")) == ["f6", "f5", "f1", "f2", "f8", "f7", "f3", "f4", "f10", "f9"]
+
+
 def build_sort_fixture(sample_listings) -> dict:
     scenarios = []
     for name, listings, budget in (
         ("sample homes, no budget", sample_listings, None),
         ("sample homes, budget 500000", sample_listings, 500_000),
         ("tied prices, sizes, dates and quotients, budget 500000", _tie_heavy_listings(), 500_000),
+        ("fractional prices and near-tie prices per sq ft, budget 500000", _fractional_listings(), 500_000),
     ):
         base = [ScoredListing(l, score_listing(l, budget, REFERENCE_DATE)) for l in listings]
         scenarios.append(

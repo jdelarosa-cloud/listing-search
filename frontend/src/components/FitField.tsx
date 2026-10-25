@@ -81,6 +81,9 @@ export function FitField({ listings: given, total, firstRank = null, previousRan
   const [plotRef, size] = useElementSize<HTMLDivElement>(FALLBACK_SIZE);
   const margin = marginFor(size.width, budget !== null);
   const [budgetText, setBudgetText] = useState("");
+  // A budget that lands empties the prompt, so it is blank (like the sentence's budget) if the Field is ever without
+  // one again. A rejected submit leaves the budget null, so the text stays for the user to correct.
+  if (budget !== null && budgetText !== "") setBudgetText("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   // A touch tap focuses (and so selects) before its click, so what the tap found is noted when it lands.

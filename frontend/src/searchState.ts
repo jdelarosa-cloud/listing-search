@@ -35,38 +35,84 @@ function roundScore(score: number): number {
   return Number(score.toFixed(9));
 }
 
+/** A fraction num / den with den > 0. */
+interface Fraction {
+  num: bigint;
+  den: bigint;
+}
+
+const doubleBits = new DataView(new ArrayBuffer(8));
+
+/**
+ * The exact value a finite double holds, as Python's Fraction(float) gives it: the IEEE-754 bits read as an
+ * integer mantissa times a power of two (normal numbers carry an implicit leading 1, subnormals do not).
+ */
+function exactFraction(value: number): Fraction {
+  doubleBits.setFloat64(0, value);
+  const bits = doubleBits.getBigUint64(0);
+  const biasedExponent = Number((bits >> 52n) & 0x7ffn);
+  const fraction = bits & 0xf_ffff_ffff_ffffn;
+  const mantissa = biasedExponent === 0 ? fraction : fraction | (1n << 52n);
+  const signed = bits >> 63n === 1n ? -mantissa : mantissa;
+  // value = mantissa * 2 ** exponent; subnormals share the smallest normal exponent.
+  const exponent = Math.max(biasedExponent, 1) - 1075;
+  return exponent >= 0 ? { num: signed << BigInt(exponent), den: 1n } : { num: signed, den: 1n << BigInt(-exponent) };
+}
+
+/** The API's Fraction(price) / sqft, exactly; null when the home has no meaningful size. */
+function exactPricePerSqft(price: number, sqft: number): Fraction | null {
+  if (sqft <= 0) return null;
+  const p = exactFraction(price);
+  const s = exactFraction(sqft);
+  return { num: p.num * s.den, den: p.den * s.num };
+}
+
+/** A home with the sort keys that cost something to work out, computed once rather than in every comparison. */
+interface Keyed<T extends Orderable> {
+  item: T;
+  roundedScore: number;
+  /** Only worked out for the price-per-sq-ft sort; null there for a home without a size. */
+  perSqft: Fraction | null;
+}
+
 function compare<T>(a: T, b: T): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** The API's `rank_key`: rounded score descending, newer, source, id. */
-function compareFit(a: Orderable, b: Orderable): number {
+function compareFit(a: Keyed<Orderable>, b: Keyed<Orderable>): number {
   return (
-    compare(roundScore(b.relevanceScore), roundScore(a.relevanceScore)) ||
-    compare(b.listedDate, a.listedDate) ||
-    compare(a.source, b.source) ||
-    compare(a.id, b.id)
+    compare(b.roundedScore, a.roundedScore) ||
+    compare(b.item.listedDate, a.item.listedDate) ||
+    compare(a.item.source, b.item.source) ||
+    compare(a.item.id, b.item.id)
   );
 }
 
-/** Price per sq ft ascending as an exact quotient (cross-multiplied); homes with no sqft come after every other. */
-function comparePricePerSqft(a: Orderable, b: Orderable): number {
-  if (a.sqft <= 0 || b.sqft <= 0) return compare(a.sqft <= 0 ? 1 : 0, b.sqft <= 0 ? 1 : 0);
-  return compare(a.price * b.sqft, b.price * a.sqft);
+/** Price per sq ft ascending as the exact quotient (cross-multiplied in BigInt); homes with no sqft come after every other. */
+function comparePricePerSqft(a: Keyed<Orderable>, b: Keyed<Orderable>): number {
+  if (a.perSqft === null || b.perSqft === null) return compare(a.perSqft === null ? 1 : 0, b.perSqft === null ? 1 : 0);
+  return compare(a.perSqft.num * b.perSqft.den, b.perSqft.num * a.perSqft.den);
 }
 
-const PRIMARY: Record<Exclude<SortOption, "fit">, (a: Orderable, b: Orderable) => number> = {
-  price_asc: (a, b) => compare(a.price, b.price),
-  price_desc: (a, b) => compare(b.price, a.price),
-  newest: (a, b) => compare(b.listedDate, a.listedDate),
-  size_desc: (a, b) => compare(b.sqft, a.sqft),
+const PRIMARY: Record<Exclude<SortOption, "fit">, (a: Keyed<Orderable>, b: Keyed<Orderable>) => number> = {
+  price_asc: (a, b) => compare(a.item.price, b.item.price),
+  price_desc: (a, b) => compare(b.item.price, a.item.price),
+  newest: (a, b) => compare(b.item.listedDate, a.item.listedDate),
+  size_desc: (a, b) => compare(b.item.sqft, a.item.sqft),
   price_per_sqft_asc: comparePricePerSqft,
 };
 
 /** Mirrors the API's `order(items, sort)` exactly, so a List page cut from a Field response matches the API's. */
 export function orderListings<T extends Orderable>(items: readonly T[], sort: SortOption): T[] {
   const primary = sort === "fit" ? null : PRIMARY[sort];
-  return [...items].sort((a, b) => (primary ? primary(a, b) : 0) || compareFit(a, b));
+  const keyed: Keyed<T>[] = items.map((item) => ({
+    item,
+    roundedScore: roundScore(item.relevanceScore),
+    perSqft: sort === "price_per_sqft_asc" ? exactPricePerSqft(item.price, item.sqft) : null,
+  }));
+  keyed.sort((a, b) => (primary ? primary(a, b) : 0) || compareFit(a, b));
+  return keyed.map(({ item }) => item);
 }
 
 export type ViewMode = "field" | "list";

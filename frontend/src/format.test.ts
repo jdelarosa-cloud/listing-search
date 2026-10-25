@@ -13,11 +13,37 @@ import {
   formatMoneyText,
   formatPercent,
   formatPricePerSqft,
+  isPositiveBudget,
   mapEmbedUrl,
   mapUrl,
+  parsePositiveBudget,
   photoAlt,
   plural,
 } from "./format";
+
+describe("budget text", () => {
+  it.each([
+    ["500000", 500000],
+    [" 500000 ", 500000],
+    ["+500000", 500000],
+    ["450000.50", 450000.5],
+    [".5", 0.5],
+    ["5.", 5],
+  ])("reads %j, a plain decimal above zero, as %d", (text, value) => {
+    expect(parsePositiveBudget(text)).toBe(value);
+    expect(isPositiveBudget(text)).toBe(true);
+  });
+
+  // Number() reads 1e5 as 100000 and 0x10 as 16, but the API's plain-decimal rule rejects both.
+  it.each(["1e5", "0x10", "0b11", "Infinity", "1_000", "$500,000", "500 000", "0", "0.0", "-5", "+0", "abc", "", "   ", "."])("reads %j as no budget", (text) => {
+    expect(parsePositiveBudget(text)).toBeNull();
+    expect(isPositiveBudget(text)).toBe(false);
+  });
+
+  it("reads a plain decimal too long for a double (the API's 'must be a finite number') as no budget", () => {
+    expect(parsePositiveBudget("9".repeat(400))).toBeNull();
+  });
+});
 
 describe("format helpers", () => {
   it.each([

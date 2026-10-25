@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1557,6 +1558,65 @@ describe("App fit field", () => {
     expect(screen.queryByText("The results below are from your previous search.")).not.toBeInTheDocument();
   });
 
+  it("reads a budget only as the API does: 1e5 is no budget, so the prompt shows and nothing is drawn at $100,000 while the search loads", async () => {
+    const response = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(response.promise));
+
+    const { container } = renderInView("/?view=field&targetBudget=1e5");
+
+    expect(screen.getByText("Loading listings…")).toBeInTheDocument();
+    expect(screen.getByText("Plot homes around your budget")).toBeInTheDocument();
+    expect(container.querySelector(".fit-plot")).toHaveClass("fit-plot--ghost");
+    expect(container.querySelectorAll(".fit-target")).toHaveLength(0);
+    expect(document.body.innerHTML).not.toContain("100,000");
+
+    await act(async () => response.resolve(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }])));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("targetBudget must be a number");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("1e5");
+    expect(document.body.innerHTML).not.toContain("100,000");
+  });
+
+  it("empties the budget prompt once a budget lands, so it is blank when the Field is without one again; a rejected budget stays to be corrected", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const budget = new URL(url, "http://localhost").searchParams.get("targetBudget");
+      if (budget === "abc") return Promise.resolve(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }]));
+      return Promise.resolve(ok(budget ? FIELD_500K : withoutBudget(FIELD_500K)));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderInView("/?view=field");
+    await findBudgetPrompt();
+    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000");
+    await user.click(screen.getByRole("button", { name: "Show fit" }));
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(currentLocation()).toBe("/?targetBudget=500000");
+
+    // Browser Back to the Field without a budget: the prompt is back, as blank as the sentence's budget.
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(container.querySelectorAll(".fit-home")).toHaveLength(0));
+    await settled();
+    expect(currentLocation()).toBe("/?view=field");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("");
+
+    // The same after the sentence's ×, which returns to the List (the default without a budget); the Field then asks afresh.
+    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000{Enter}");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
+    await screen.findByRole("list", { name: "Listings" });
+    await user.click(screen.getByRole("button", { name: "Field" }));
+    await settled();
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("");
+
+    // A rejected budget leaves the Field without one, so its text stays in the prompt to be corrected.
+    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "abc{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("targetBudget must be a number");
+    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("abc");
+  });
+
   it("does not pulse the crosshair when the field opens with a budget already set", async () => {
     fieldFetch();
 
@@ -2034,28 +2094,76 @@ describe("App fit field through errors, stale responses and empty results", () =
     expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("Reset all filters from the Field's empty state clears every filter, stays in the Field, and the List then keeps its page size", async () => {
+  it("Reset all filters from an explicit Field's empty state starts over: every filter and the view=field go, and the List opens with the page size kept", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    // Asked for explicitly: the Field the user chose stays when the budget goes with the other filters.
     renderInView("/?city=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&view=field");
     await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." });
     expect(emptyStateButtons()).toEqual(["Clear city", "Clear keyword", "Reset all filters"]);
 
     await user.click(screen.getByRole("button", { name: "Reset all filters" }));
 
-    expect(await findBudgetPrompt()).toBeInTheDocument();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=100&page=1");
-    expect(currentLocation()).toBe("/?pageSize=24&view=field");
-    expect(screen.getByLabelText("Keyword in description")).toHaveValue("");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
-
-    await user.click(screen.getByRole("button", { name: "List" }));
+    // Like Clear, it starts over, so the new search opens in its own default view: the List, with no budget.
+    expect(currentLocation()).toBe("/?pageSize=24");
     await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=24&page=1");
+    expect(cards()).toHaveLength(12);
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Keyword in description")).toHaveValue("");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Per page")).toHaveValue("24");
+  });
+
+  it("Clear from an explicit Field without a budget starts over in the List: the URL is / and every home shows once the response lands", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(sampleApi)
+      .mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url)));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderInView("/?view=field");
+    await findBudgetPrompt();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=100&page=1");
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+
+    expect(currentLocation()).toBe("/");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1");
+    // The List is the empty search's default, so (like any default-driven change) it waits for the response.
+    expect(screen.getByText("Plot homes around your budget")).toBeInTheDocument();
+
+    await act(async () => gate.resolve());
+
+    expect(await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1")).toBeInTheDocument();
+    expect(cards()).toHaveLength(12);
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
+    expect(currentLocation()).toBe("/");
+  });
+
+  it.each([
+    ["/?city=Nowhere&targetBudget=500000&view=list", "/?targetBudget=500000&view=list", "/api/listings?targetBudget=500000&pageSize=12&page=1"],
+    ["/?city=Nowhere&view=field", "/?view=field", "/api/listings?pageSize=100&page=1"],
+  ])("Clear city from %s keeps the explicit view", async (path, expected, request) => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderInView(path);
+    await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." });
+
+    await user.click(screen.getByRole("button", { name: "Clear city" }));
+
+    expect(currentLocation()).toBe(expected);
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
+    expect(lastRequestUrl(fetchMock)).toBe(request);
+    expect(screen.getByRole("button", { name: path.includes("view=list") ? "List" : "Field" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("a × in the Field rewrites the form from the search on screen and searches page 1; switching view then keeps the typed form", async () => {
@@ -2189,6 +2297,115 @@ describe("App list-first default and the Grid / Rows switch", () => {
     expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
     expect(container.querySelectorAll(".listing-card")).toHaveLength(4);
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("3");
+  });
+
+  it("browser Back / Forward across Grid / Rows switches lays the homes out as the URL says without searching again or touching the typed form", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = renderWithForward("/?city=Springfield&targetBudget=500000&view=list");
+    await screen.findByText("456 Oak Ave");
+    await user.type(screen.getByLabelText("Min bedrooms"), "3");
+    const requests = fetchMock.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Rows" }));
+    await user.click(screen.getByRole("button", { name: "Grid" }));
+
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list&layout=rows");
+    expect(screen.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
+
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
+    expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelectorAll(".listing-card")).toHaveLength(4);
+
+    await user.click(screen.getByRole("button", { name: "Browser forward" }));
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list&layout=rows");
+    expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
+
+    // Let any effect that would search run before counting.
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+    expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Min bedrooms")).toHaveValue("3");
+    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+  });
+
+  it("under StrictMode, as main.tsx renders it, the first search still lands and Back across a layout switch still does not search", async () => {
+    const user = userEvent.setup();
+    // Like a browser's fetch, an aborted request rejects with an AbortError and never answers.
+    const fetchMock = vi.fn().mockImplementation(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+          setTimeout(() => resolve(ok(SPRINGFIELD_500K)), 0);
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    // StrictMode rehearses an unmount, which aborts the first request, and runs the search effect again.
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={["/?city=Springfield&targetBudget=500000&view=list"]}>
+          <App />
+          <LocationProbe />
+          <BrowserBack />
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    expect(await screen.findByText("456 Oak Ave")).toBeInTheDocument();
+    const requests = fetchMock.mock.calls.length;
+
+    await user.click(screen.getByRole("button", { name: "Rows" }));
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await act(async () => {});
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+    expect(cards()).toHaveLength(4);
+  });
+
+  it("browser Back across a filter change still searches and resyncs the form, past a layout switch, and Search on the same URL searches again", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderWithForward("/?city=Springfield");
+    await screen.findByText("456 Oak Ave");
+    await user.clear(screen.getByLabelText("City"));
+    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await screen.findByText("7 Reston Pkwy");
+    await user.click(screen.getByRole("button", { name: "Rows" }));
+    const requests = fetchMock.mock.calls.length;
+
+    // Back across the layout switch alone: the same search, so no request.
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(currentLocation()).toBe("/?city=Reston");
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+
+    // Back across the filter change: another search, and the form follows it.
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(currentLocation()).toBe("/?city=Springfield");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 1));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=12&page=1");
+    expect(await screen.findByText("456 Oak Ave")).toBeInTheDocument();
+    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+
+    // Forward onto the Reston search runs it again too.
+    await user.click(screen.getByRole("button", { name: "Browser forward" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 2));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=12&page=1");
+    expect(screen.getByLabelText("City")).toHaveValue("Reston");
+    await screen.findByText("7 Reston Pkwy");
+
+    // Search on the URL already shown is not a history step: it searches again.
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 3));
+    expect(currentLocation()).toBe("/?city=Reston");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=12&page=1");
   });
 
   it("opens straight into Rows from layout=rows, carries it to the detail link, and pages in Rows", async () => {

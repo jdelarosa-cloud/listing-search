@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildQueryString } from "./api/listingsClient";
 import type { ListingResult, SearchResponse, SortOption } from "./api/types";
@@ -232,6 +232,55 @@ describe("orderListings mirrors the API's ordering", () => {
     const b = { ...base, id: "b", price: 333334, sqft: 1000, relevanceScore: 0.9 };
     const none = { ...base, id: "none", price: 1, sqft: 0, relevanceScore: 1 };
     expect(orderListings([none, b, a], "price_per_sqft_asc").map((item) => item.id)).toEqual(["a", "b", "none"]);
+  });
+
+  it("compares price per sq ft by the exact values of the doubles, where their float cross products tie", () => {
+    // Found by search (backend/tests/test_ordering.py has the pair too): both are $315.55 a sq ft as decimals, and
+    // 493520.2 * 1746 === 550950.3 * 1564 in floating point, but Fraction(493520.2) / 1564 < Fraction(550950.3) / 1746.
+    // "dear" has the better fit, so a float comparison (a tie) would put it first.
+    const cheap = { ...base, id: "cheap", price: 493520.2, sqft: 1564, relevanceScore: 0.5 };
+    const dear = { ...base, id: "dear", price: 550950.3, sqft: 1746, relevanceScore: 0.9 };
+    expect(cheap.price * dear.sqft).toBe(dear.price * cheap.sqft);
+    expect(orderListings([dear, cheap], "price_per_sqft_asc").map((item) => item.id)).toEqual(["cheap", "dear"]);
+    expect(orderListings([cheap, dear], "price_per_sqft_asc").map((item) => item.id)).toEqual(["cheap", "dear"]);
+  });
+
+  it("stays exact for any finite double: products that overflow to Infinity, and subnormal prices", () => {
+    // 1.7e308 * 1000 and 1.6e308 * 1000 are both Infinity; the better-fit home would win that tie.
+    const huge = { ...base, id: "huge", price: 1.7e308, sqft: 1000, relevanceScore: 0.9 };
+    const large = { ...base, id: "large", price: 1.6e308, sqft: 1000, relevanceScore: 0.1 };
+    // Subnormals have no implicit leading bit: 5e-324 is 2 ** -1074, 1e-320 is 2024 times that.
+    const least = { ...base, id: "least", price: 5e-324, sqft: 3, relevanceScore: 0.1 };
+    const tiny = { ...base, id: "tiny", price: 1e-320, sqft: 7, relevanceScore: 0.9 };
+    const items = [huge, tiny, large, least];
+    expect(orderListings(items, "price_per_sqft_asc").map((item) => item.id)).toEqual(["least", "tiny", "large", "huge"]);
+    expect(orderListings([...items].reverse(), "price_per_sqft_asc").map((item) => item.id)).toEqual(["least", "tiny", "large", "huge"]);
+  });
+
+  it("works out each home's keys once, not in every comparison", () => {
+    const homes = Array.from({ length: 60 }, (_, index) => ({
+      ...base,
+      id: `h${index}`,
+      price: 300000 + ((index * 37) % 60) * 1234.56,
+      sqft: index % 10 === 0 ? 0 : 900 + ((index * 11) % 60) * 13,
+      relevanceScore: ((index * 7) % 60) / 60,
+    }));
+    const sized = homes.filter((home) => home.sqft > 0).length;
+    // roundScore runs toFixed(60) once per call; the exact quotient reads each of price and sqft through a DataView once.
+    const toFixed = vi.spyOn(Number.prototype, "toFixed");
+    const setFloat64 = vi.spyOn(DataView.prototype, "setFloat64");
+    try {
+      for (const sort of SORTS) {
+        toFixed.mockClear();
+        setFloat64.mockClear();
+        orderListings(homes, sort);
+        expect(toFixed.mock.calls.filter(([digits]) => digits === 60)).toHaveLength(homes.length);
+        expect(setFloat64).toHaveBeenCalledTimes(sort === "price_per_sqft_asc" ? 2 * sized : 0);
+      }
+    } finally {
+      toFixed.mockRestore();
+      setFloat64.mockRestore();
+    }
   });
 });
 

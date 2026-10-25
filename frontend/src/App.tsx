@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
 import type { SearchFormValues, SearchRequest, SortOption } from "./api/types";
-import { EmptyResults } from "./components/EmptyResults";
+import { EmptyResults, type SearchWithOptions } from "./components/EmptyResults";
 import { FitField } from "./components/FitField";
 import { Pagination } from "./components/Pagination";
 import { ResultsHeader, type ResultShape } from "./components/ResultsHeader";
 import { ResultsIndex } from "./components/ResultsIndex";
 import { ResultsSkeleton } from "./components/ResultsSkeleton";
 import { SearchSentence } from "./components/SearchSentence";
-import { formatDate } from "./format";
+import { formatDate, parsePositiveBudget } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
 import { ListingDetail } from "./pages/ListingDetail";
 import {
@@ -95,6 +95,14 @@ interface SearchPageUrl {
   view: ViewMode;
 }
 
+/** The search a URL runs: its query string without `layout`, which only changes how the same homes are laid out. */
+function searchKey(params: URLSearchParams): string {
+  const search = new URLSearchParams(params);
+  search.delete("layout");
+  search.sort();
+  return search.toString();
+}
+
 function searchPageUrl(search: string): SearchPageUrl {
   const params = new URLSearchParams(search);
   return { explicit: explicitViewFromSearchParams(params), view: viewFromSearchParams(params) };
@@ -143,7 +151,7 @@ function useRenderedView({ data, dataRequest }: ListingSearchState): RenderedVie
     // A new successful response (`data` changes only on success): the view becomes the one the search page's URL
     // implies. The crosshair pulses only when it opens the Field over a List whose results had no budget.
     setSynced({ data, request: dataRequest });
-    setPulseOnArrival(synced.request !== null && parseBudget(synced.request.targetBudget) === null && shownNow === "list" && searchUrl.view === "field");
+    setPulseOnArrival(synced.request !== null && parsePositiveBudget(synced.request.targetBudget) === null && shownNow === "list" && searchUrl.view === "field");
     setShown(searchUrl.view);
   }
 
@@ -170,15 +178,31 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
   const { shown, pulseOnArrival, show } = renderedView;
   const view: ViewMode = data === null ? urlView : shown;
   // The scores used the budget as the API parsed it; the same plain-decimal text converts identically here.
-  const targetBudget = parseBudget((dataRequest ?? requestFromSearchParams(searchParams)).targetBudget);
+  const targetBudget = parsePositiveBudget((dataRequest ?? requestFromSearchParams(searchParams)).targetBudget);
+
+  // The search this page last ran, as its URL without the layout (see searchKey). It is forgotten on unmount:
+  // StrictMode's rehearsed unmount aborts the search in flight, and the effect run after it must search again.
+  const searchedKey = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      searchedKey.current = null;
+    },
+    [],
+  );
 
   // Every navigation to this page runs the search in the URL; location.key
   // changes even for an identical URL, so pressing Search twice searches twice.
   // Paging keeps the typed form (it pages the results on screen); Back/Forward resyncs it.
+  // A Grid / Rows switch only lays the same homes out again, so it does not search, and neither does browser
+  // Back / Forward across one: an entry that differs from the search last run only in `layout` keeps the
+  // results and the typed form as they are.
   useEffect(() => {
     const request = requestFromSearchParams(searchParams);
     const state = location.state as SearchNavigationState | null;
+    const key = searchKey(searchParams);
     if (navigationType !== NavigationType.Pop && state?.relayout === true) return;
+    if (navigationType === NavigationType.Pop && key === searchedKey.current) return;
+    searchedKey.current = key;
     const keepForm = navigationType !== NavigationType.Pop && state?.keepForm === true;
     if (!keepForm) setForm(formFromRequest(request));
     // The URL keeps the List view's paging; the Field view asks for every match in one page.
@@ -186,7 +210,8 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
   }, [location.key]);
 
   // The view the URL names stays through every search ("explicit wins"); without one the new search's own default applies,
-  // so adding a budget opens the Field and clearing it returns to the List (once that search succeeds).
+  // so adding a budget opens the Field and clearing it returns to the List (once that search succeeds). `nextView`
+  // overrides both: the toggle's choice, or the new search's default for the actions that start over.
   function go(request: SearchRequest, state?: SearchNavigationState, nextView?: ViewMode) {
     const resolved = nextView ?? explicitViewFromSearchParams(searchParams) ?? defaultView(request.targetBudget);
     const params = searchParamsFromRequest(request, resolved, layout);
@@ -203,10 +228,12 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
 
   // The sentence's × buttons and the empty-state buttons edit the search on
   // screen, so the form follows them, and like Search they start again from page 1.
-  function searchWith(changes: Partial<SearchFormValues>) {
+  // They keep an explicit view, except "Reset all filters" (`startOver`): like Clear, it drops the view the URL
+  // named and the new search opens in its own default.
+  function searchWith(changes: Partial<SearchFormValues>, { startOver = false }: SearchWithOptions = {}) {
     const merged: SearchRequest = { ...(listRequest ?? { ...form, page: 1, sort: urlRequest.sort }), ...changes, page: 1 };
     setForm(formFromRequest(merged));
-    go(merged);
+    go(merged, undefined, startOver ? defaultView(merged.targetBudget) : undefined);
   }
 
   // The Field's budget prompt is a re-filter, like the sentence's own blank it fills in.
@@ -218,9 +245,11 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
     searchWith({ [field]: "" });
   }
 
+  // Clear starts over: no filters, the default page size and sort, and no explicit view (the List, the empty search's default).
   function handleReset() {
+    const request: SearchRequest = { ...EMPTY_FORM, page: 1, sort: DEFAULT_SORT };
     setForm(EMPTY_FORM);
-    go({ ...EMPTY_FORM, page: 1, sort: DEFAULT_SORT });
+    go(request, undefined, defaultView(request.targetBudget));
   }
 
   function handlePageChange(page: number) {
@@ -402,13 +431,6 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
       </footer>
     </>
   );
-}
-
-/** The budget the scores used, from the accepted request's text (a plain decimal), or null when none was set. */
-function parseBudget(text: string): number | null {
-  const trimmed = text.trim();
-  const value = Number(trimmed);
-  return trimmed !== "" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function NotFound() {

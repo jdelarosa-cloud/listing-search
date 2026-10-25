@@ -69,15 +69,15 @@ npm run dev
 Open http://localhost:5173. The page loads all listings on start; fill in the blanks of the
 sentence at the top ("Show me homes in ... around ... with ... bedrooms") and press **Find
 homes** (or Enter), click the `x` after a filled blank to drop that filter, or **Clear** to
-reset them. Click a row to open that listing's page (`/listing/<source>/<id>`); **Back to
+reset them and start over in the List. Click a row to open that listing's page (`/listing/<source>/<id>`); **Back to
 your N homes** returns to the same search and page. The
 search lives in the URL (`/?city=Springfield&targetBudget=500000&page=2`), so a search can
 be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (261 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`), filtering,
-scoring, the sort orders and their tie-breaks, pagination, search pipeline, HTTP contract including the single-listing endpoint
+Backend (262 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`), filtering,
+scoring, the sort orders and their tie-breaks (including fractional prices whose price per sq ft only the exact quotient tells apart), pagination, search pipeline, HTTP contract including the single-listing endpoint
 and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
 envelope and any other photo lookup failure left as a 500):
 
@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (310 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`), the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
+Frontend (344 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -398,7 +398,8 @@ first: purely newest-first.
   rejected search is still scored against the budget of the results on screen.
 - **The search lives in the URL.** Every search, page change and Clear writes the query
   string, and the page runs whatever search the URL describes (on load, on the back link
-  from a listing, on browser Back/Forward). The detail page carries the same query string,
+  from a listing, on browser Back/Forward; a Back / Forward step that only changes `layout` is the
+  search already on screen, so it neither searches nor rewrites the typed form). The detail page carries the same query string,
   uses its `targetBudget` for the score, and its back link is `/?<same query>`. The results
   are kept above the routes, so they are on screen again at once while the search re-runs.
 - **No ESLint / formatter configured**, to keep the project small; types are checked with
@@ -530,14 +531,15 @@ header, the page title and this README); the score is called **"fit"** everywher
   `aria-label`. Money blanks show "$500,000" while not focused (an overlay; the input keeps
   the typed `500000`). A filled blank has a small `x` button, `Remove filter: <label>`, that
   clears it and searches again from page 1; these replace the old chips. Enter in any blank
-  or "Find homes" submits; "Clear" resets everything. A blank the API rejects gets
+  or "Find homes" submits; "Clear" resets everything and starts over: no filters, the default page
+  size and sort, and no explicit `view`, so it lands on `/` and the List. A blank the API rejects gets
   `aria-invalid` and a wavy signal-ink underline, and the messages are listed under the
   sentence in a `role="alert"` box that also says the rows below are from the previous
   search.
 - **Results as cards or rows**: List mode has a **Grid | Rows** switch beside Per page (a
   segmented control like Field | List; the choice is `layout=rows` in the URL, Grid is the
   default and unwritten, and switching it is a re-view: the typed form and page stay and no
-  request is made). The **grid** shows three columns from 1024 px, two from 640 px, one below
+  request is made, nor when browser Back / Forward steps across a switch). The **grid** shows three columns from 1024 px, two from 640 px, one below
   (16 px gaps, 20 from 1024 px): each card has a 4:3 photo with the card carousel, the rank
   ("01"; page 2 of 12 starts at "13") in Instrument Serif on a small paper pill top-left and
   the Pending / Sold pill top-right, then the address in serif 20 px with the stretched link,
@@ -566,7 +568,10 @@ header, the page title and this README); the score is called **"fit"** everywher
   written to the URL only when it differs from that default (`view=field` without a budget,
   `view=list` with one), and an explicit `view` survives later searches: adding a budget on a
   page with no `view` moves to the Field, `/?targetBudget=500000&view=list` stays List, and
-  clearing the budget with its `x` from the default Field returns to the List. The Field |
+  clearing the budget with its `x` from the default Field returns to the List. The sentence's `x`
+  and the empty state's Clear city / Widen price range / Clear keyword keep an explicit `view`;
+  **Clear** and the empty state's **Reset all filters** start over, so they drop it and the new
+  search opens in its own default (the List, since no budget is left). The Field |
   List toggle is always shown.
 - **The fit field** (the default view once a budget is set; the toggle in the results header
   changes the view without touching the typed form). It plots
@@ -596,7 +601,9 @@ header, the page title and this README); the score is called **"fit"** everywher
     name "Budget to plot around", never the sentence's "Target budget (USD)") and an ink "Show
     fit" button. Submitting is a re-filter like the sentence's own: the sentence's budget blank
     fills in, the URL gains `targetBudget`, the search starts again from page 1 and the Field
-    draws. The focus card area says "Set a budget to compare homes."
+    draws. The focus card area says "Set a budget to compare homes." Once a budget lands the
+    panel's input is emptied, so it is blank (like the sentence's budget) whenever the Field is
+    without one again; a rejected budget leaves it as typed, to be corrected.
   - **Axis labels stay clear of homes**: homes spill up to 12 px past the plot edge (their
     centres never leave it), so the age labels ("listed today", "60 days", "120 days", "180+
     days"; "today", "60d", "120d", "180d+" on a phone) sit in a left margin outside the plot,
