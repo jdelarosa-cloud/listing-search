@@ -60,6 +60,10 @@ describe("search state in the URL", () => {
     expect(defaultView("")).toBe("list");
     expect(defaultView("   ")).toBe("list");
     expect(defaultView("500000")).toBe("field");
+    for (const unusable of ["abc", "0", "-5", "+0", "$500,000", "1e5"]) expect(defaultView(unusable)).toBe("list");
+    expect(defaultView("+500000")).toBe("field");
+    expect(defaultView(" 450000.50 ")).toBe("field");
+    expect(viewFromSearchParams(new URLSearchParams("targetBudget=abc"))).toBe("list");
     expect(viewFromSearchParams(new URLSearchParams(""))).toBe("list");
     expect(viewFromSearchParams(new URLSearchParams("targetBudget=500000"))).toBe("field");
     expect(viewFromSearchParams(new URLSearchParams("targetBudget=%20"))).toBe("list");

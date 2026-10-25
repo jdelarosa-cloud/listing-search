@@ -57,7 +57,7 @@ export function FitBackdrop({ width, height, margin, budget, ghost = false, outs
   const axisY = top + plotHeight + 18 + spill;
   const zoneY = top - 7 - spill;
   // Wide margin: the full age labels; narrow (a phone): the short forms.
-  const roomyAges = !outside || left >= 18 + "180+ days".length * charWidth;
+  const roomyAges = !outside || left >= 16 + "listed today".length * charWidth;
   const ageLabel = (full: string, short: string) => (roomyAges ? full : short);
   const ageX = outside ? left - 16 : left + 6;
   const ageAnchor = outside ? "end" : "start";

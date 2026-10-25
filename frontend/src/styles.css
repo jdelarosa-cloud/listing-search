@@ -467,7 +467,7 @@ select:focus-visible,
 }
 
 /* The photo box shared by the cards and the Field's focus card. */
-.listing-row__media {
+.listing-media {
   position: relative;
   z-index: 1;
   aspect-ratio: 4 / 3;
@@ -531,7 +531,7 @@ select:focus-visible,
   position: relative;
 }
 
-.listing-card .listing-row__media {
+.listing-card .listing-media {
   border-width: 0 0 1px;
   border-radius: 0;
 }
@@ -631,16 +631,16 @@ select:focus-visible,
   z-index: 1;
 }
 
-.listing-row__reason--over {
+.reason--over {
   color: var(--signal-ink);
 }
 
-.listing-row__reason--under {
+.reason--under {
   color: var(--cobalt-ink);
 }
 
-.listing-row__reason--exact,
-.listing-row__reason--none {
+.reason--exact,
+.reason--none {
   color: var(--ink);
 }
 
@@ -1863,7 +1863,7 @@ select:focus-visible,
   color: var(--ink-muted);
 }
 
-.focus-card .listing-row__media {
+.focus-card .listing-media {
   margin-bottom: 0;
   border-width: 0 0 1px;
   border-radius: 0;

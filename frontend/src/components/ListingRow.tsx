@@ -46,7 +46,7 @@ export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSea
       <div className="listing-row__fit">
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
       </div>
-      <p className={`listing-row__reason listing-row__reason--${reason.tone}`}>{reason.text}</p>
+      <p className={`listing-row__reason reason--${reason.tone}`}>{reason.text}</p>
     </article>
   );
 }

@@ -469,7 +469,7 @@ describe("App", () => {
     const card = cards()[0];
     const before = currentLocation();
     const photo = within(card).getByRole("img");
-    const media = photo.closest(".listing-row__media")!;
+    const media = photo.closest(".listing-media")!;
 
     fireEvent.pointerDown(media, { clientX: 250, clientY: 80 });
     fireEvent.pointerUp(media, { clientX: 170, clientY: 84 });
@@ -496,7 +496,7 @@ describe("App", () => {
       expect(overlay).toHaveAttribute("tabindex", "-1");
       expect(overlay).toHaveAttribute("aria-hidden", "true");
       expect(overlay).toHaveAttribute("href", within(card).getByRole("link").getAttribute("href"));
-      expect(overlay.closest(".listing-row__media")).not.toBeNull();
+      expect(overlay.closest(".listing-media")).not.toBeNull();
       expect(overlay.querySelector("button")).toBeNull();
     }
   });
@@ -1192,10 +1192,10 @@ describe("App sentence, index rows and footer", () => {
       "on budget · listed today",
     ]);
     expect(reasons.map((reason) => reason.className)).toEqual([
-      "listing-card__reason listing-row__reason--over",
-      "listing-card__reason listing-row__reason--under",
-      "listing-card__reason listing-row__reason--exact",
-      "listing-card__reason listing-row__reason--exact",
+      "listing-card__reason reason--over",
+      "listing-card__reason reason--under",
+      "listing-card__reason reason--exact",
+      "listing-card__reason reason--exact",
     ]);
   });
 
@@ -1208,7 +1208,7 @@ describe("App sentence, index rows and footer", () => {
 
     const reason = cards()[0].querySelector(".listing-card__reason")!;
     expect(reason).toHaveTextContent(/^listed 51 days ago$/);
-    expect(reason).toHaveClass("listing-row__reason--none");
+    expect(reason).toHaveClass("reason--none");
   });
 
   it("counts days from the response's reference date, not from today", async () => {
@@ -1748,6 +1748,8 @@ describe("App fit field motion", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), media: query, addEventListener() {}, removeEventListener() {} }));
 
     await setBudgetOnField();
+    await changeBudget("450000");
+    await waitFor(() => expect(homeButtons().length).toBeGreaterThan(0));
 
     expect(animate).not.toHaveBeenCalled();
   });
@@ -1830,8 +1832,8 @@ describe("App view switch whose request fails", () => {
       .mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = // The budget keeps the Field the default view; without one the Field is only a budget prompt.
-    renderApp("/?targetBudget=500000&pageSize=6&page=2", "field");
+    // The budget keeps the Field the default view; without one the Field is only a budget prompt.
+    const { container } = renderApp("/?targetBudget=500000&pageSize=6&page=2", "field");
     await waitFor(() => expect(homeButtons()).toHaveLength(12));
 
     await user.click(screen.getByRole("button", { name: "List" }));
@@ -2246,5 +2248,132 @@ describe("App list-first default and the Grid / Rows switch", () => {
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
     expect(screen.getByLabelText("Keyword in description")).toHaveValue("pool");
     expect(currentLocation()).toBe("/?keyword=pool&targetBudget=500000");
+  });
+});
+
+const SERVER_ERROR = (): Promise<Response> => Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as unknown as Response);
+
+describe("App budget-derived default view", () => {
+  it.each(["abc", "0", "-5"])("keeps the List, the cards and the note when %s is searched as the budget from the default List", async (text) => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(sampleApi)
+        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a positive number" }])),
+    );
+
+    renderApp("/");
+    await screen.findByText("1 Reston Pkwy");
+
+    await user.type(screen.getByLabelText("Target budget (USD)"), text);
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("targetBudget must be a positive number");
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(cards()).toHaveLength(12);
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveAttribute("aria-invalid", "true");
+    expect(new URLSearchParams(currentLocation().split("?")[1]).get("view")).toBeNull();
+    expect(screen.queryByText("Set a budget to compare homes.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Field and its plotted homes, with the note, when an invalid budget is searched from the default Field", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(FIELD_500K))
+        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }])),
+    );
+
+    renderApp(FIELD_PATH, "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+
+    await user.clear(screen.getByLabelText("Target budget (USD)"));
+    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+    expect(homeButtons()).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(new URLSearchParams(currentLocation().split("?")[1]).get("view")).toBe("field");
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("holds the List, dimmed, while a valid budget's request is in flight, then switches to the Field with the crosshair pulsing", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(() => gate.promise.then(() => ok(FIELD_500K))));
+
+    const { container } = renderApp("/");
+    await screen.findByText("1 Reston Pkwy");
+
+    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    await waitFor(() => expect(screen.getByRole("list", { name: "Listings" })).toHaveClass("card-grid--busy"));
+    expect(cards()).toHaveLength(12);
+    expect(container.querySelector(".fit-plot")).toBeNull();
+    expect(screen.queryByText("Set a budget to compare homes.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/^Showing 1–12 of 12 results · Page 1 of 1/)).toBeInTheDocument();
+
+    await act(async () => gate.resolve());
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
+    expect(currentLocation()).toBe("/?targetBudget=500000");
+  });
+
+  it.each([
+    ["answers 500", SERVER_ERROR, /./],
+    ["fails at network level", () => Promise.reject(new TypeError("Failed to fetch")), /backend is running/],
+  ] as Array<[string, () => Promise<Response>, RegExp]>)(
+    "keeps the List with the note, and a header that claims only what is shown, when the valid budget's request %s",
+    async (_case, failure, message) => {
+      const user = userEvent.setup();
+      vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(failure).mockImplementation(sampleApi));
+
+      const { container } = renderApp("/");
+      await screen.findByText("1 Reston Pkwy");
+
+      await user.type(screen.getByLabelText("Target budget (USD)"), "450000");
+      await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(alert).toHaveTextContent(PREVIOUS_NOTE);
+      expect(cards()).toHaveLength(12);
+      expect(container.querySelector(".fit-plot")).toBeNull();
+      expect(screen.getByRole("list", { name: "Listings" })).not.toHaveClass("card-grid--busy");
+      expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByText(/from your previous search, /)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Showing the \d+ homes from your previous search/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Set a budget to compare homes.")).not.toBeInTheDocument();
+    },
+  );
+
+  it("the budget panel's placeholder is a plain number the API accepts, and typing it searches that budget", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K))));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/", "field");
+    await findBudgetPrompt();
+    const input = screen.getByRole("textbox", { name: "Budget to plot around" });
+    const example = input.getAttribute("placeholder")!;
+    expect(example).toBe("500000");
+
+    await user.type(input, `${example}{Enter}`);
+
+    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
   });
 });

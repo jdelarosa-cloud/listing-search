@@ -33,6 +33,8 @@ interface FitFieldProps {
   referenceDate: string;
   /** The parsed target budget the scores used; null when the search had none. */
   budget: number | null;
+  /** The Field appears because a budget just landed (it replaced a List held while the budgeted search ran): start with the crosshair pulse. */
+  pulseOnMount?: boolean;
   linkSearch: string;
   /** A newer search is loading: the homes stay, dimmed, until it replaces them. */
   busy: boolean;
@@ -70,7 +72,7 @@ function summary(listings: ListingResult[], total: number, budget: number, first
   return `${plotted} plotted ${against} and by days listed. Best fit: ${bestFit}.`;
 }
 
-export function FitField({ listings: given, total, firstRank = null, referenceDate, budget, linkSearch, busy, onSetBudget }: FitFieldProps) {
+export function FitField({ listings: given, total, firstRank = null, referenceDate, budget, pulseOnMount = false, linkSearch, busy, onSetBudget }: FitFieldProps) {
   const navigate = useNavigate();
   // Without a budget there is nothing to plot against: the field is a ghost behind the budget prompt.
   const listings = budget === null ? NO_HOMES : given;
@@ -83,7 +85,7 @@ export function FitField({ listings: given, total, firstRank = null, referenceDa
   const tapFoundSelected = useRef(false);
   const touching = useRef(false);
 
-  const [pulse, setPulse] = useState(0);
+  const [pulse, setPulse] = useState(pulseOnMount && budget !== null ? 1 : 0);
   const previousBudget = useRef(budget);
   useEffect(() => {
     if (previousBudget.current === null && budget !== null) setPulse((count) => count + 1);
@@ -94,9 +96,10 @@ export function FitField({ listings: given, total, firstRank = null, referenceDa
   const plotHeight = Math.max(size.height - margin.top - margin.bottom, 1);
 
   const homes = useMemo(() => {
+    if (budget === null) return [];
     const placed = listings.map((listing) => {
       const days = daysBetween(listing.listedDate, referenceDate);
-      const delta = budgetDelta(listing.price, budget!);
+      const delta = budgetDelta(listing.price, budget);
       return { listing, days, delta, ...placeByBudget(delta, days) };
     });
     const nudges = nudgeOverlaps(
@@ -243,7 +246,7 @@ export function FitField({ listings: given, total, firstRank = null, referenceDa
                   inputMode="decimal"
                   autoComplete="off"
                   aria-label="Budget to plot around"
-                  placeholder="$500,000"
+                  placeholder="500000"
                   value={budgetText}
                   onChange={(event) => setBudgetText(event.target.value)}
                 />

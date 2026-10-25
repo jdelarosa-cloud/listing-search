@@ -52,7 +52,7 @@ export function FocusCard({ listing, position, count, referenceDate, targetBudge
         <p className="focus-card__price">{formatPrice(listing.price)}</p>
         <p className="focus-card__facts">{describeFacts(listing)}</p>
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
-        <p className={`focus-card__reason listing-row__reason--${reason.tone}`}>{reason.text}</p>
+        <p className={`focus-card__reason reason--${reason.tone}`}>{reason.text}</p>
         <Link className="button button--pill focus-card__open" to={to}>
           Open home →
         </Link>

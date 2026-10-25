@@ -1,5 +1,5 @@
 import type { SearchFormValues, SearchRequest, SearchResponse } from "./api/types";
-import { formatMoneyText } from "./format";
+import { formatMoneyText, isPositiveBudget } from "./format";
 
 export const DEFAULT_PAGE_SIZE = "12";
 export const PAGE_SIZE_OPTIONS = ["6", "12", "24", "48"];
@@ -8,9 +8,10 @@ export type ViewMode = "field" | "list";
 export type LayoutMode = "grid" | "rows";
 export const DEFAULT_LAYOUT: LayoutMode = "grid";
 
-/** The view a search opens in when the URL does not say: the Field needs a budget to mean anything, so List until one is set. */
+/** The view a search opens in when the URL does not say: the Field needs a budget to mean anything, so List until a positive plain-decimal one is set
+ * (text the API would reject, "0" or a negative stays on the List so a failed search keeps the previous cards). */
 export function defaultView(targetBudget: string): ViewMode {
-  return targetBudget.trim() === "" ? "list" : "field";
+  return isPositiveBudget(targetBudget) ? "field" : "list";
 }
 
 /** The API's page-size cap. Never a List option, so a response with this page size is a Field response. */

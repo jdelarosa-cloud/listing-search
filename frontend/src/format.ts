@@ -11,6 +11,12 @@ const DAY_MS = 86_400_000;
 // Same plain-decimal rule the API validates numbers with: text it would reject is shown as typed.
 const PLAIN_NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
 
+/** A budget the API would accept and a Field can plot against: a plain decimal above zero. */
+export function isPositiveBudget(text: string): boolean {
+  const trimmed = text.trim();
+  return PLAIN_NUMBER.test(trimmed) && Number(trimmed) > 0;
+}
+
 export function formatPrice(price: number): string {
   return currency.format(price);
 }

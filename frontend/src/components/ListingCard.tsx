@@ -42,7 +42,7 @@ export function ListingCard({ listing, rank, referenceDate, targetBudget, linkSe
           <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
         </div>
         <p className="listing-card__facts">{describeFacts(listing)}</p>
-        <p className={`listing-card__reason listing-row__reason--${reason.tone}`}>{reason.text}</p>
+        <p className={`listing-card__reason reason--${reason.tone}`}>{reason.text}</p>
       </div>
     </article>
   );

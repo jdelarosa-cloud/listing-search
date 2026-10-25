@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (253 tests: the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
+Frontend (261 tests: the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -530,7 +530,13 @@ header, the page title and this README); the score is called **"fit"** everywher
   surface white. Days are counted from the response's `referenceDate`. Per page offers 6 / 12
   / 24 / 48 (default 12, so the 3- and 2-column grids fill evenly; the API's own default stays
   10 and the page sends its size explicitly).
-- **Default view**: no budget opens the List (the grid), a budget opens the Field. `view` is
+- **Default view**: no budget opens the List (the grid), a budget opens the Field. "A budget" means
+  a positive plain decimal (`500000`, `450000.50`); blank, `abc`, `0` and `-5` are not, so they
+  default to the List and a rejected budget never swaps the previous cards for the Field's
+  prompt. From the default Field, searching such a budget writes `view=field` so the plotted
+  homes stay with the "previous search" note. Searching a valid budget from the default List
+  keeps the List on screen (dimmed while loading, with the note if the request fails) and
+  switches to the Field only once the budgeted response lands. `view` is
   written to the URL only when it differs from that default (`view=field` without a budget,
   `view=list` with one), and an explicit `view` survives later searches: adding a budget on a
   page with no `view` moves to the Field, `/?targetBudget=500000&view=list` stays List, and
@@ -559,7 +565,8 @@ header, the page title and this README); the score is called **"fit"** everywher
     in its label, its accessible name and the focus card.
   - **Without a budget** (only reachable by choosing Field) there is nothing to plot against:
     the backdrop is ghosted (crosshair and zone lines in hairline, no labels, no homes) and a
-    panel on it asks "Plot homes around your budget" with an inline money input (accessible
+    panel on it asks "Plot homes around your budget" with an inline money input (placeholder
+    `500000`, a plain number the API accepts; accessible
     name "Budget to plot around", never the sentence's "Target budget (USD)") and an ink "Show
     fit" button. Submitting is a re-filter like the sentence's own: the sentence's budget blank
     fills in, the URL gains `targetBudget`, the search starts again from page 1 and the Field
