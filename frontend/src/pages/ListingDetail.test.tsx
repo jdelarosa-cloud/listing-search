@@ -400,6 +400,36 @@ describe("ListingDetail carousel, facts and score display", () => {
     expect(screen.getByText("2 of 7")).toBeInTheDocument();
   });
 
+  it("keeps the current thumbnail visible by scrolling the strip only, never the page", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const scrollTo = vi.spyOn(window, "scrollTo");
+
+    const { container } = renderDetail("/listing/MLS_A/A2");
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    const strip = container.querySelector<HTMLElement>(".carousel__thumbs")!;
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 300 });
+    container.querySelectorAll<HTMLElement>(".carousel__thumb").forEach((thumb, i) => {
+      Object.defineProperty(thumb, "offsetLeft", { configurable: true, value: i * 100 });
+      Object.defineProperty(thumb, "offsetWidth", { configurable: true, value: 90 });
+    });
+    scrollTo.mockClear();
+
+    await user.click(screen.getByRole("button", { name: "Next photo" })); // thumb 1 ends at 190: already visible
+    expect(strip.scrollLeft).toBe(0);
+    await user.click(screen.getByRole("button", { name: "Next photo" }));
+    await user.click(screen.getByRole("button", { name: "Next photo" })); // thumb 3 ends at 390: scroll by 90
+    expect(strip.scrollLeft).toBe(90);
+    await user.click(screen.getByRole("button", { name: "Show photo 1: Exterior" }));
+    expect(strip.scrollLeft).toBe(0);
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
   it("exposes only the current slide and loads its neighbours eagerly", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
     const user = userEvent.setup();

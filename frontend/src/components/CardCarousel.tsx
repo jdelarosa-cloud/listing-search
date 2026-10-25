@@ -1,35 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import type { MouseEvent } from "react";
+import { Link } from "react-router-dom";
+import type { LinkProps } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
 import { useCarousel, useSwipe } from "../hooks/useCarousel";
+import { Chevron } from "./Chevron";
 import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
 
 const MAX_DOTS = 7;
 
 interface CardCarouselProps {
   listing: ListingResult;
-  /** A click on the photo itself (not on a carousel control) should open the listing. */
-  onOpen: (event: MouseEvent) => void;
-}
-
-function Chevron({ direction }: { direction: "left" | "right" }) {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-      <path
-        d={direction === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  /** Where the photo links to; same target as the address link. */
+  to: LinkProps["to"];
 }
 
 /** The card's photo area: one photo at a time with prev/next buttons, dots and swipe. */
-export function CardCarousel({ listing, onOpen }: CardCarouselProps) {
+export function CardCarousel({ listing, to }: CardCarouselProps) {
   const photos = listing.photos;
   const total = photos.length;
   const { index, next, prev } = useCarousel(total);
@@ -89,13 +76,11 @@ export function CardCarousel({ listing, onOpen }: CardCarouselProps) {
           event.stopPropagation();
         }
       }}
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest("button")) return;
-        onOpen(event);
-      }}
     >
       <ListingPhoto photo={photos[index]} listing={listing} />
       <StatusRibbon status={listing.status} />
+      {/* Empty overlay so the photo is a real link (hover URL, middle-click, context menu) without a second tab stop or announcement. */}
+      <Link to={to} tabIndex={-1} aria-hidden="true" draggable={false} className="card-carousel__link" />
       {multiple && (
         <>
           <button
@@ -104,7 +89,7 @@ export function CardCarousel({ listing, onOpen }: CardCarouselProps) {
             aria-label={`Previous photo of ${listing.address}`}
             onClick={() => step(prev)}
           >
-            <Chevron direction="left" />
+            <Chevron direction="left" size={16} />
           </button>
           <button
             type="button"
@@ -112,7 +97,7 @@ export function CardCarousel({ listing, onOpen }: CardCarouselProps) {
             aria-label={`Next photo of ${listing.address}`}
             onClick={() => step(next)}
           >
-            <Chevron direction="right" />
+            <Chevron direction="right" size={16} />
           </button>
           <span className="card-carousel__dots" aria-hidden="true">
             {Array.from({ length: Math.min(total, MAX_DOTS) }, (_, i) => (

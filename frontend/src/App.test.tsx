@@ -94,6 +94,10 @@ function currentLocation(): string {
   return screen.getByTestId("location").textContent ?? "";
 }
 
+function photoLink(card: HTMLElement): HTMLElement {
+  return card.querySelector<HTMLElement>(".card-carousel__link")!;
+}
+
 function cards(): HTMLElement[] {
   return within(screen.getByRole("list", { name: "Listings" })).getAllByRole("listitem");
 }
@@ -434,7 +438,7 @@ describe("App", () => {
     await user.click(screen.getByRole("link", { name: "Back to results" }));
     await screen.findByRole("list", { name: "Listings" });
 
-    await user.click(within(cards()[0]).getByRole("img"));
+    await user.click(photoLink(cards()[0]));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
     expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
   });
@@ -451,16 +455,32 @@ describe("App", () => {
 
     fireEvent.pointerDown(media, { clientX: 250, clientY: 80 });
     fireEvent.pointerUp(media, { clientX: 170, clientY: 84 });
-    fireEvent.click(photo);
+    fireEvent.click(photoLink(card));
 
     expect(within(card).getByRole("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-living-room.jpg");
     expect(currentLocation()).toBe(before);
 
     fireEvent.pointerDown(media, { clientX: 100, clientY: 80 });
     fireEvent.pointerUp(media, { clientX: 100, clientY: 80 });
-    fireEvent.click(within(card).getByRole("img"));
+    fireEvent.click(photoLink(card));
 
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+  });
+
+  it("makes the card photo a real link that shares the address link's href, is not focusable and is hidden from screen readers", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
+
+    renderApp("/?city=Springfield&targetBudget=500000");
+    await screen.findByText("456 Oak Ave");
+
+    for (const card of cards()) {
+      const overlay = photoLink(card);
+      expect(overlay).toHaveAttribute("tabindex", "-1");
+      expect(overlay).toHaveAttribute("aria-hidden", "true");
+      expect(overlay).toHaveAttribute("href", within(card).getByRole("link").getAttribute("href"));
+      expect(overlay.closest(".listing-card__media")).not.toBeNull();
+      expect(overlay.querySelector("button")).toBeNull();
+    }
   });
 
   it("puts no button or link inside a link, shows one image per card, and prefetches the next photo after interaction", async () => {

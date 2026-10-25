@@ -481,10 +481,12 @@ effects.
   between the listing's seven photos, with 44 px arrows, a caption and "3 of 7" pill, a
   thumbnail strip that scrolls inside itself, ArrowLeft / ArrowRight / Home / End on the
   focused carousel, swipe, and a polite live announcement; the current photo and its
-  neighbours load eagerly, the rest lazily. Result cards render only the current photo (so a
+  neighbours load eagerly and slides beyond them are marked lazy, but the thumbnail strip
+  uses the same full-size images, so the detail page fetches all seven photos (about 1.4 MB
+  for A2) while each card fetches one. Result cards render only the current photo (so a
   page of 10 cards requests 10 images), with 32 px arrows that appear on hover or focus
   (always visible on touch screens), seven dots and swipe. The card is an `<article>` whose
-  address link is stretched over the whole card, so no button sits inside an `<a>`. The slide
+  address link is stretched over the card body and an empty, non-focusable link overlays the photo (so middle-click, the context menu and the URL preview work there too), and no button sits inside an `<a>`. The slide
   animation is off under `prefers-reduced-motion`.
 - **Motion**: one staggered fade-up of the cards per result load and a gentle photo zoom on
   card hover, both CSS only and both switched off under `prefers-reduced-motion`.

@@ -68,6 +68,19 @@ describe("useSwipe", () => {
     return { onLeft, onRight };
   }
 
+  it("ignores right-button drags and non-primary pointers", () => {
+    const { onLeft, onRight } = setup();
+    const surface = screen.getByTestId("surface");
+
+    fireEvent.pointerDown(surface, { clientX: 200, clientY: 100, button: 2 });
+    fireEvent.pointerUp(surface, { clientX: 100, clientY: 100 });
+    fireEvent.pointerDown(surface, { clientX: 200, clientY: 100, isPrimary: false, pointerType: "touch" });
+    fireEvent.pointerUp(surface, { clientX: 100, clientY: 100 });
+
+    expect(onLeft).not.toHaveBeenCalled();
+    expect(onRight).not.toHaveBeenCalled();
+  });
+
   it("calls onLeft for a 60 px drag to the left and onRight for one to the right", () => {
     const { onLeft, onRight } = setup();
 

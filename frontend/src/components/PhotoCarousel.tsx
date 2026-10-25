@@ -3,22 +3,8 @@ import type { KeyboardEvent } from "react";
 
 import type { ListingResult } from "../api/types";
 import { useCarousel, useSwipe } from "../hooks/useCarousel";
+import { Chevron } from "./Chevron";
 import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
-
-function Chevron({ direction }: { direction: "left" | "right" }) {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-      <path
-        d={direction === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 /** Detail-page photo carousel: sliding stage, arrows, thumbnails, keyboard and swipe. */
 export function PhotoCarousel({ listing }: { listing: ListingResult }) {
@@ -27,7 +13,7 @@ export function PhotoCarousel({ listing }: { listing: ListingResult }) {
   const { index, next, prev, goTo } = useCarousel(total);
   const [announce, setAnnounce] = useState(false);
   const thumbs = useRef<Array<HTMLButtonElement | null>>([]);
-  const firstRender = useRef(true);
+  const strip = useRef<HTMLDivElement>(null);
 
   const move = (action: () => void) => {
     action();
@@ -38,12 +24,15 @@ export function PhotoCarousel({ listing }: { listing: ListingResult }) {
     () => move(prev),
   );
 
+  // Scroll only the thumbnail strip (never the page, which scrollIntoView would also move).
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    thumbs.current[index]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    const container = strip.current;
+    const thumb = thumbs.current[index];
+    if (!container || !thumb) return;
+    const left = thumb.offsetLeft;
+    const right = left + thumb.offsetWidth;
+    if (left < container.scrollLeft) container.scrollLeft = left;
+    else if (right > container.scrollLeft + container.clientWidth) container.scrollLeft = right - container.clientWidth;
   }, [index]);
 
   if (total === 0) {
@@ -110,17 +99,17 @@ export function PhotoCarousel({ listing }: { listing: ListingResult }) {
         {multiple && (
           <>
             <button type="button" className="carousel__arrow carousel__arrow--prev" aria-label="Previous photo" onClick={() => move(prev)}>
-              <Chevron direction="left" />
+              <Chevron direction="left" size={20} />
             </button>
             <button type="button" className="carousel__arrow carousel__arrow--next" aria-label="Next photo" onClick={() => move(next)}>
-              <Chevron direction="right" />
+              <Chevron direction="right" size={20} />
             </button>
           </>
         )}
       </div>
 
       {multiple && (
-        <div className="carousel__thumbs">
+        <div className="carousel__thumbs" ref={strip}>
           {photos.map((photo, i) => (
             <button
               type="button"

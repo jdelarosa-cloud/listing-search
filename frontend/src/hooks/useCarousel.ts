@@ -39,6 +39,8 @@ export function useSwipe(onLeft: () => void, onRight: () => void) {
   const start = useRef<{ x: number; y: number } | null>(null);
 
   const onPointerDown = useCallback((event: ReactPointerEvent) => {
+    // A second finger or a non-left mouse button is not a swipe and must not overwrite the origin.
+    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     start.current = { x: event.clientX, y: event.clientY };
   }, []);
 

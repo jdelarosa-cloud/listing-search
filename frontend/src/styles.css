@@ -666,10 +666,17 @@ select:focus-visible {
   touch-action: pan-y;
 }
 
+/* Real link over the photo: below the buttons, above the image; not focusable, so no extra tab stop. */
+.card-carousel__link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
 .card-carousel__btn {
   position: absolute;
   top: 50%;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   place-items: center;
   width: 32px;
@@ -794,6 +801,12 @@ select:focus-visible {
   color: var(--forest);
   background: var(--sage);
   border-radius: 999px;
+}
+
+/* On cards, lift the badge above the stretched link so its score tooltip can be hovered (a click on it does not open the listing). */
+.listing-card .match-badge {
+  position: relative;
+  z-index: 1;
 }
 
 .match-badge {

@@ -12,6 +12,7 @@ from app.repository import (
     DuplicateListingError,
     InvalidListingIdentityError,
     OrphanPhotoEntryError,
+    PHOTOS_DIR_NAME,
     index_listings,
     listing_from_dict,
     load_listings,
@@ -139,7 +140,7 @@ def test_sample_manifest_gives_every_listing_seven_photos_starting_with_the_exte
 
 
 def test_every_file_named_in_the_sample_manifest_exists_in_data_photos(sample_listings):
-    photo_dir = DEFAULT_DATA_PATH.parent / "photos"
+    photo_dir = DEFAULT_DATA_PATH.parent / PHOTOS_DIR_NAME
     missing = [photo.file for listing in sample_listings for photo in listing.photos if not (photo_dir / photo.file).is_file()]
 
     assert missing == []

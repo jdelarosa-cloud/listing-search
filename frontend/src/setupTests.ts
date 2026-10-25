@@ -12,6 +12,14 @@ window.scrollTo = () => {};
 
 // jsdom has no PointerEvent, so fireEvent.pointerDown would drop clientX/clientY.
 if (typeof window.PointerEvent === "undefined") {
-  class PointerEventShim extends MouseEvent {}
+  class PointerEventShim extends MouseEvent {
+    readonly isPrimary: boolean;
+    readonly pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.isPrimary = init.isPrimary ?? true;
+      this.pointerType = init.pointerType ?? "mouse";
+    }
+  }
   window.PointerEvent = PointerEventShim as unknown as typeof PointerEvent;
 }

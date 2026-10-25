@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
@@ -14,26 +13,10 @@ interface ListingCardProps {
 
 export function ListingCard({ listing, linkSearch }: ListingCardProps) {
   const perSqft = formatPricePerSqft(listing.price, listing.sqft);
-  const linkRef = useRef<HTMLAnchorElement>(null);
+  const to = { pathname: listingPath(listing), search: linkSearch };
   return (
     <article className="listing-card">
-      {/* The photo sits above the link's stretched ::after so its buttons work; it hands plain clicks to the link, modifier keys included. */}
-      <CardCarousel
-        listing={listing}
-        onOpen={(event) =>
-          linkRef.current?.dispatchEvent(
-            new MouseEvent("click", {
-              bubbles: true,
-              cancelable: true,
-              button: event.button,
-              ctrlKey: event.ctrlKey,
-              metaKey: event.metaKey,
-              shiftKey: event.shiftKey,
-              altKey: event.altKey,
-            }),
-          )
-        }
-      />
+      <CardCarousel listing={listing} to={to} />
       <div className="listing-card__body">
         <div className="listing-card__row">
           <p className="listing-card__price">{formatPrice(listing.price)}</p>
@@ -46,7 +29,7 @@ export function ListingCard({ listing, linkSearch }: ListingCardProps) {
           {perSqft && <span>{perSqft}</span>}
         </p>
         <h2 className="listing-card__address">
-          <Link ref={linkRef} className="listing-card__link" to={{ pathname: listingPath(listing), search: linkSearch }}>
+          <Link className="listing-card__link" to={to}>
             {listing.address}
           </Link>
         </h2>
