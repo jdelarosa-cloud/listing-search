@@ -26,7 +26,7 @@ export function LocationMap({ listing }: LocationMapProps) {
         />
       </div>
       <figcaption className="location-map__caption">
-        <span>
+        <span className="location-map__coords">
           {listing.latitude}, {listing.longitude}
         </span>
         <a href={mapUrl(listing.latitude, listing.longitude)} target="_blank" rel="noopener noreferrer">

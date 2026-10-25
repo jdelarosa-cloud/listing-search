@@ -334,7 +334,7 @@ describe("ListingDetail gallery, facts and score display", () => {
     const { container } = renderDetail("/listing/MLS_A/A2");
     await screen.findByRole("img", { name: "No photo available for 456 Oak Ave, Springfield" });
 
-    expect(container.querySelector(".gallery__caption")).toBeNull();
+    expect(container.querySelector(".gallery figcaption")).toBeNull();
     expect(container.querySelector(".gallery__counter")).toBeNull();
   });
 

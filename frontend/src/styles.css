@@ -1039,7 +1039,7 @@ select:focus-visible {
   margin-top: 0.75rem;
 }
 
-.location-map__caption span:first-child {
+.location-map__coords {
   color: var(--ink-muted);
   font-size: 0.875rem;
 }

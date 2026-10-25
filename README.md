@@ -88,7 +88,7 @@ Frontend (112 tests: API client for search and single listing, search state in t
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
-ids, the not-found page, detail page fields / photos / score explanation from the server's
+ids, the not-found page, the embedded location map, detail page fields / photos / score explanation from the server's
 budget / screen-reader score breakdown / 404 / errors, the percent match badge and its bars,
 the results header sentence and filter chips, the Per page select, skeleton loading and the
 photo shimmer, price per square foot, the actionable empty states, gallery captions and
@@ -456,10 +456,13 @@ effects.
 - **Type**: Fraunces, a soft serif, for the hero headline, prices and page titles; Nunito
   Sans for body text and controls. Both load from Google Fonts in `index.html`, with
   serif / sans-serif system fallbacks.
-- **Privacy note**: opening a listing makes the visitor's browser contact fonts.googleapis.com
-  (type) and openstreetmap.org (the map); neither receives a referrer from the map frame
-  (`referrerpolicy="no-referrer"`). Offline, the map frame stays sage but the coordinates and
-  the "Open larger map" link remain.
+- **Privacy note**: every page loads its fonts from fonts.googleapis.com, which sees the
+  visitor's IP address and, through the stylesheet request, the page origin. Opening a
+  listing also makes the browser fetch the map from openstreetmap.org, which sees the IP
+  address and the listing's coordinates (they are in the embed URL) but no referrer
+  (`referrerpolicy="no-referrer"`). Offline, or if openstreetmap.org is unreachable, the
+  frame shows the browser's own error page instead of a map; the coordinates and the "Open
+  larger map" link under it are plain text and always remain.
 - **Location map**: the detail page embeds OpenStreetMap's own embed page in a sandboxed,
   lazy-loaded `<iframe>` (street-level bounding box, marker on the listing; drag to pan,
   scroll or buttons to zoom). No library, API key or dependency, and no tile-usage policy of
