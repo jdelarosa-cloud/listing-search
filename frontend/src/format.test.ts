@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressInitials, daysBetween, describeMatch, formatDate, formatMoneyText, formatPercent, formatPricePerSqft, mapUrl, photoAlt, plural } from "./format";
+import { addressInitials, daysBetween, describeMatch, formatDate, formatMoneyText, formatPercent, formatPricePerSqft, mapEmbedUrl, mapUrl, photoAlt, plural } from "./format";
 
 describe("format helpers", () => {
   it.each([
@@ -27,6 +27,15 @@ describe("format helpers", () => {
 
   it("puts the coordinates in the map link", () => {
     expect(mapUrl(38.7791, -77.1901)).toBe("https://www.openstreetmap.org/?mlat=38.7791&mlon=-77.1901#map=17/38.7791/-77.1901");
+  });
+
+  it("builds the OpenStreetMap embed URL with a street-level bbox and marker", () => {
+    expect(mapEmbedUrl(38.7791, -77.1901)).toBe(
+      "https://www.openstreetmap.org/export/embed.html?bbox=-77.194600%2C38.776600%2C-77.185600%2C38.781600&layer=mapnik&marker=38.779100%2C-77.190100",
+    );
+    expect(mapEmbedUrl(-33.8688, 151.2093)).toBe(
+      "https://www.openstreetmap.org/export/embed.html?bbox=151.204800%2C-33.871300%2C151.213800%2C-33.866300&layer=mapnik&marker=-33.868800%2C151.209300",
+    );
   });
 
   it("shows a score as a whole percent", () => {

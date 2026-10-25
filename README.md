@@ -84,7 +84,7 @@ cd backend
 pytest
 ```
 
-Frontend (110 tests: API client for search and single listing, search state in the URL,
+Frontend (112 tests: API client for search and single listing, search state in the URL,
 formatting helpers, cards, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, card to detail and back, URL-encoded
@@ -430,6 +430,8 @@ frontend/
     components/ListingPhoto.tsx photo that shimmers until loaded, initials fallback; pending /
                                 sold ribbon
     components/PhotoGallery.tsx exterior large, interior beside it; caption and "1 of 2" pills
+    components/LocationMap.tsx  OpenStreetMap embed iframe, shimmer until loaded, coordinates and
+                                "Open larger map" link
     components/FactsStrip.tsx   beds, baths, sqft, price / sq ft, status, listed date, source + id
     components/WhyThisMatch.tsx budget and recency as percents with bars, in plain English
     components/Pagination.tsx   Previous / Next
@@ -454,6 +456,14 @@ effects.
 - **Type**: Fraunces, a soft serif, for the hero headline, prices and page titles; Nunito
   Sans for body text and controls. Both load from Google Fonts in `index.html`, with
   serif / sans-serif system fallbacks.
+- **Privacy note**: opening a listing makes the visitor's browser contact fonts.googleapis.com
+  (type) and openstreetmap.org (the map); neither receives a referrer from the map frame
+  (`referrerpolicy="no-referrer"`). Offline, the map frame stays sage but the coordinates and
+  the "Open larger map" link remain.
+- **Location map**: the detail page embeds OpenStreetMap's own embed page in a sandboxed,
+  lazy-loaded `<iframe>` (street-level bounding box, marker on the listing; drag to pan,
+  scroll or buttons to zoom). No library, API key or dependency, and no tile-usage policy of
+  our own to honour. The frame shimmers until the iframe loads, then fades in.
 - **Layout**: a green hero with the search form as one white card overlapping its bottom
   edge; results in a 1 / 2 / 3-column grid at 0 / 640 / 1024 px, 12 px radius, 4:3 photos.
   The detail page puts the exterior large with the interior beside it (stacked on phones),

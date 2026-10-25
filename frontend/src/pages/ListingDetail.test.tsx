@@ -1,9 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ListingDetailResponse } from "../api/types";
+import { mapEmbedUrl } from "../format";
 import { ListingDetail } from "./ListingDetail";
 
 const A2: ListingDetailResponse = {
@@ -110,7 +111,13 @@ describe("ListingDetail", () => {
       Listing: "MLS_A · A2",
     });
     expect(screen.getByText("Updated kitchen, fenced yard, close to schools.")).toBeInTheDocument();
-    expect(screen.getByText("Coordinates 38.7791, -77.1901")).toBeInTheDocument();
+    const frame = screen.getByTitle("Map of 456 Oak Ave, Springfield");
+    expect(frame.tagName).toBe("IFRAME");
+    expect(frame).toHaveAttribute("src", mapEmbedUrl(38.7791, -77.1901));
+    expect(frame).toHaveAttribute("loading", "lazy");
+    expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    expect(screen.getByText("38.7791, -77.1901")).toBeInTheDocument();
 
     const why = within(screen.getByRole("region", { name: "Why this match" }));
     expect(why.getByText("85% match")).toBeInTheDocument();
@@ -120,10 +127,22 @@ describe("ListingDetail", () => {
     expect(why.getByText(/Listed 51 days ago, on Sep 2, 2026\./)).toBeInTheDocument();
     expect(why.getByText(/Recency is measured from Oct 23, 2026/)).toBeInTheDocument();
 
-    const map = screen.getByRole("link", { name: /View on map/ });
+    const map = screen.getByRole("link", { name: /Open larger map/ });
     expect(map.getAttribute("href")).toContain("38.7791");
     expect(map.getAttribute("href")).toContain("-77.1901");
     expect(map).toHaveAttribute("target", "_blank");
+  });
+
+  it("shimmers behind the map until the iframe has loaded", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    renderDetail("/listing/MLS_A/A2");
+    const frame = await screen.findByTitle("Map of 456 Oak Ave, Springfield");
+    const wrapper = frame.parentElement!;
+    expect(wrapper).toHaveClass("shimmer");
+    expect(wrapper).not.toHaveClass("location-map__frame--loaded");
+    fireEvent.load(frame);
+    expect(wrapper).toHaveClass("location-map__frame--loaded");
+    expect(wrapper).not.toHaveClass("shimmer");
   });
 
   it("explains a recency-only score when the search had no target budget", async () => {
@@ -315,7 +334,7 @@ describe("ListingDetail gallery, facts and score display", () => {
     const { container } = renderDetail("/listing/MLS_A/A2");
     await screen.findByRole("img", { name: "No photo available for 456 Oak Ave, Springfield" });
 
-    expect(container.querySelector("figcaption")).toBeNull();
+    expect(container.querySelector(".gallery__caption")).toBeNull();
     expect(container.querySelector(".gallery__counter")).toBeNull();
   });
 

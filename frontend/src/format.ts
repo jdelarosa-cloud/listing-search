@@ -97,3 +97,9 @@ export function listingPath(listing: Pick<ListingResult, "source" | "id">): stri
 export function mapUrl(latitude: number, longitude: number): string {
   return `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=17/${latitude}/${longitude}`;
 }
+
+export function mapEmbedUrl(latitude: number, longitude: number): string {
+  const bbox = [longitude - 0.0045, latitude - 0.0025, longitude + 0.0045, latitude + 0.0025].map((n) => n.toFixed(6)).join("%2C");
+  const marker = `${latitude.toFixed(6)}%2C${longitude.toFixed(6)}`;
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${marker}`;
+}

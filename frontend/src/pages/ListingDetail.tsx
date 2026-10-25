@@ -3,9 +3,10 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 
 import type { ListingDetailResponse } from "../api/types";
 import { FactsStrip } from "../components/FactsStrip";
+import { LocationMap } from "../components/LocationMap";
 import { PhotoGallery } from "../components/PhotoGallery";
 import { WhyThisMatch } from "../components/WhyThisMatch";
-import { formatPrice, mapUrl } from "../format";
+import { formatPrice } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
 
 /**
@@ -88,14 +89,7 @@ function ListingView({ listing }: { listing: ListingDetailResponse }) {
 
           <section className="detail__section" aria-labelledby="location-title">
             <h2 id="location-title">Location</h2>
-            <p className="detail__location">
-              <span>
-                Coordinates {listing.latitude}, {listing.longitude}
-              </span>
-              <a href={mapUrl(listing.latitude, listing.longitude)} target="_blank" rel="noopener noreferrer">
-                View on map<span className="visually-hidden"> (opens in a new tab)</span>
-              </a>
-            </p>
+            <LocationMap listing={listing} />
           </section>
         </div>
 
