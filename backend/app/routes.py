@@ -59,6 +59,7 @@ def get_listings(
     target_budget: str | None = Query(None, alias="targetBudget"),
     page: str | None = Query(None),
     page_size: str | None = Query(None, alias="pageSize"),
+    sort: str | None = Query(None),
 ) -> dict[str, Any]:
     query = parse_search_query(
         {
@@ -70,6 +71,7 @@ def get_listings(
             "targetBudget": target_budget,
             "page": page,
             "pageSize": page_size,
+            "sort": sort,
         }
     )
     reference_date = request.app.state.reference_date_provider()
@@ -80,6 +82,7 @@ def get_listings(
         "page": result.page,
         "pageSize": result.page_size,
         "totalPages": result.total_pages,
+        "sort": query.sort,
         "referenceDate": reference_date.isoformat(),
     }
 

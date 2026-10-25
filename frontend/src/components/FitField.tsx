@@ -30,6 +30,8 @@ interface FitFieldProps {
    * rank of its first home. The summary then says how many homes are plotted and which, never "all of them".
    */
   firstRank?: number | null;
+  /** False when the kept List page was in another order than fit, so its positions are not fit ranks. */
+  previousRanked?: boolean;
   referenceDate: string;
   /** The parsed target budget the scores used; null when the search had none. */
   budget: number | null;
@@ -60,19 +62,19 @@ function homeName(listing: ListingResult, budget: number | null, days: number): 
   return parts.join(", ");
 }
 
-function summary(listings: ListingResult[], total: number, budget: number, firstRank: number | null): string {
+function summary(listings: ListingResult[], total: number, budget: number, firstRank: number | null, ranked: boolean): string {
   const best = listings[0];
   const count = listings.length;
   const against = `by price against your ${formatPrice(budget)} budget`;
   const bestFit = `${best.address}, ${formatPercent(best.relevanceScore)}`;
   if (firstRank !== null) {
-    return `${describePreviousHomes(count, firstRank, total)}, plotted ${against} and by days listed. ${count < total ? "Best fit shown" : "Best fit"}: ${bestFit}.`;
+    return `${describePreviousHomes(count, firstRank, total, ranked)}, plotted ${against} and by days listed. ${count < total ? "Best fit shown" : "Best fit"}: ${bestFit}.`;
   }
   const plotted = total > count ? `${count} of ${total} homes` : `${count} ${count === 1 ? "home" : "homes"}`;
   return `${plotted} plotted ${against} and by days listed. Best fit: ${bestFit}.`;
 }
 
-export function FitField({ listings: given, total, firstRank = null, referenceDate, budget, pulseOnMount = false, linkSearch, busy, onSetBudget }: FitFieldProps) {
+export function FitField({ listings: given, total, firstRank = null, previousRanked = true, referenceDate, budget, pulseOnMount = false, linkSearch, busy, onSetBudget }: FitFieldProps) {
   const navigate = useNavigate();
   // Without a budget there is nothing to plot against: the field is a ghost behind the budget prompt.
   const listings = budget === null ? NO_HOMES : given;
@@ -225,7 +227,7 @@ export function FitField({ listings: given, total, firstRank = null, referenceDa
 
   return (
     <div className="fit-field">
-      {selected && budget !== null && <p className="visually-hidden">{summary(listings, total, budget, firstRank)}</p>}
+      {selected && budget !== null && <p className="visually-hidden">{summary(listings, total, budget, firstRank, previousRanked)}</p>}
       <div className="fit-field__layout">
         <div className={["fit-plot", busy && "fit-plot--busy", budget === null && "fit-plot--ghost"].filter(Boolean).join(" ")} ref={plotRef}>
           <svg className="fit-plot__svg" viewBox={`0 0 ${size.width} ${size.height}`} aria-hidden="true" focusable="false">

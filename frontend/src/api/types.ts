@@ -9,9 +9,13 @@ export interface SearchFormValues {
   pageSize: string;
 }
 
-/** A form submission plus the page to fetch. */
+/** The API's `sort` values (see the README). */
+export type SortOption = "fit" | "price_asc" | "price_desc" | "newest" | "size_desc" | "price_per_sqft_asc";
+
+/** A form submission plus the page to fetch and the order to fetch it in. */
 export interface SearchRequest extends SearchFormValues {
   page: number;
+  sort: SortOption;
 }
 
 export interface ScoreBreakdown {
@@ -54,6 +58,8 @@ export interface SearchResponse {
   page: number;
   pageSize: number;
   totalPages: number;
+  /** The order the items are in (a Field response is always "fit"). */
+  sort: SortOption;
   referenceDate: string;
 }
 

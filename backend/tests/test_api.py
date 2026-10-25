@@ -34,7 +34,8 @@ def test_default_request_returns_first_page_of_everything(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"items", "total", "page", "pageSize", "totalPages", "referenceDate"}
+    assert set(body) == {"items", "total", "page", "pageSize", "totalPages", "sort", "referenceDate"}
+    assert body["sort"] == "fit"
     assert (body["total"], body["page"], body["pageSize"], body["totalPages"]) == (12, 1, 10, 2)
     assert len(body["items"]) == 10
     assert body["referenceDate"] == "2026-10-23"
@@ -70,7 +71,7 @@ def test_city_with_no_matches_is_a_successful_empty_result(client):
     response = client.get("/api/listings", params={"city": "Atlantis"})
     assert response.status_code == 200
     assert response.json() == {
-        "items": [], "total": 0, "page": 1, "pageSize": 10, "totalPages": 0, "referenceDate": "2026-10-23",
+        "items": [], "total": 0, "page": 1, "pageSize": 10, "totalPages": 0, "sort": "fit", "referenceDate": "2026-10-23",
     }
 
 
@@ -110,6 +111,9 @@ def test_validation_error_response_shape(client):
         ({"maxPrice": "inf"}, "maxPrice"),
         ({"minBedrooms": "1.5"}, "minBedrooms"),
         ({"targetBudget": "0"}, "targetBudget"),
+        ({"sort": "bogus"}, "sort"),
+        ({"sort": "PRICE_ASC"}, "sort"),
+        ({"sort": "price asc"}, "sort"),
     ],
 )
 def test_invalid_inputs_return_400_naming_the_field(client, params, field):
@@ -462,3 +466,76 @@ def test_detail_only_answers_get(client):
     response = client.post("/api/listings/MLS_A/A2")
     assert response.status_code == 405
     assert response.json()["error"] == "method_not_allowed"
+
+
+SORT_MESSAGE = "sort must be one of: fit, price_asc, price_desc, newest, size_desc, price_per_sqft_asc"
+
+
+def all_keys(client, **params):
+    body = client.get("/api/listings", params={"pageSize": 100, **params}).json()
+    return [item["key"] for item in body["items"]]
+
+
+def sample_scenarios():
+    fixture = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "src" / "sortOrders.fixture.json").read_text(encoding="utf-8"))
+    return fixture["scenarios"][:2]
+
+
+@pytest.mark.parametrize("sort", ["fit", "price_asc", "price_desc", "newest", "size_desc", "price_per_sqft_asc"])
+def test_every_sort_lists_all_twelve_homes_in_the_fixture_order(client, sort):
+    without_budget, with_budget = sample_scenarios()
+    assert all_keys(client, sort=sort) == without_budget["expected"][sort]
+    assert all_keys(client, sort=sort, targetBudget="500000") == with_budget["expected"][sort]
+
+
+def test_sorts_against_the_sample_data(client):
+    body = client.get("/api/listings", params={"sort": "price_asc", "pageSize": 100}).json()
+    prices = [item["price"] for item in body["items"]]
+    assert prices == sorted(prices) and len(prices) == 12
+    assert body["items"][0]["address"] == "789 Pine Rd" and body["items"][0]["price"] == 399000
+    body = client.get("/api/listings", params={"sort": "price_per_sqft_asc", "pageSize": 100}).json()
+    assert [item["address"] for item in body["items"][:3]] == ["300 Cedar Blvd", "42 Willow Way", "22 Birch Ln"]
+    assert body["items"][0]["price"] / body["items"][0]["sqft"] == pytest.approx(259.375)
+    body = client.get("/api/listings", params={"sort": "newest", "pageSize": 100}).json()
+    dates = [item["listedDate"] for item in body["items"]]
+    assert dates == sorted(dates, reverse=True)
+    body = client.get("/api/listings", params={"sort": "size_desc", "pageSize": 100}).json()
+    sizes = [item["sqft"] for item in body["items"]]
+    assert sizes == sorted(sizes, reverse=True)
+
+
+def test_omitted_blank_and_fit_give_todays_order(client):
+    default = all_keys(client)
+    assert all_keys(client, sort="fit") == default
+    assert all_keys(client, sort="") == default
+    assert all_keys(client, sort="  fit ") == default
+
+
+def test_sort_is_echoed(client):
+    assert client.get("/api/listings").json()["sort"] == "fit"
+    assert client.get("/api/listings", params={"sort": "newest"}).json()["sort"] == "newest"
+    assert client.get("/api/listings", params={"sort": " price_desc "}).json()["sort"] == "price_desc"
+
+
+def test_the_fit_score_is_still_reported_under_every_sort(client):
+    items = client.get("/api/listings", params={"sort": "price_desc", "targetBudget": "500000", "pageSize": 100}).json()["items"]
+    assert all(item["scoreBreakdown"]["budget"] is not None and 0 <= item["relevanceScore"] <= 1 for item in items)
+
+
+def test_page_two_with_a_sort_continues_page_one(client):
+    first = all_keys(client, sort="price_desc", pageSize=5, page=1)
+    second = all_keys(client, sort="price_desc", pageSize=5, page=2)
+    assert first + second == all_keys(client, sort="price_desc")[:10]
+
+
+def test_bad_sort_is_a_400_naming_sort_alongside_other_errors(client):
+    response = client.get("/api/listings", params={"sort": "bogus", "page": "0"})
+    assert response.status_code == 400
+    details = response.json()["details"]
+    assert {d["field"]: d["message"] for d in details} == {"page": "page must be 1 or greater", "sort": SORT_MESSAGE}
+    assert len(details) == 2
+
+
+def test_detail_endpoint_is_unchanged_by_sort(client):
+    body = client.get("/api/listings/MLS_A/A2").json()
+    assert "sort" not in body

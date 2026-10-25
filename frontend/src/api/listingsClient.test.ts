@@ -12,6 +12,7 @@ const BASE: SearchRequest = {
   targetBudget: "",
   pageSize: "10",
   page: 1,
+  sort: "fit",
 };
 
 function mockResponse(status: number, body: unknown): Response {
@@ -25,6 +26,11 @@ afterEach(() => {
 describe("buildQueryString", () => {
   it("omits blank inputs and always includes page", () => {
     expect(buildQueryString(BASE)).toBe("pageSize=10&page=1");
+  });
+
+  it("includes sort only when it is not fit", () => {
+    expect(buildQueryString({ ...BASE, sort: "price_asc" })).toBe("pageSize=10&page=1&sort=price_asc");
+    expect(buildQueryString({ ...BASE, sort: "fit" })).toBe("pageSize=10&page=1");
   });
 
   it("trims values and encodes every supplied filter", () => {

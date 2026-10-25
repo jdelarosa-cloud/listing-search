@@ -76,8 +76,8 @@ be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (208 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation, filtering,
-scoring, pagination, search pipeline, HTTP contract including the single-listing endpoint
+Backend (261 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`), filtering,
+scoring, the sort orders and their tie-breaks, pagination, search pipeline, HTTP contract including the single-listing endpoint
 and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
 envelope and any other photo lookup failure left as a 500):
 
@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (278 tests: the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
+Frontend (309 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`), the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -121,6 +121,7 @@ npm run build
 | `targetBudget` | number  | none    | plain decimal, > 0; used for scoring only, never filters         |
 | `page`         | integer | `1`     | whole number >= 1                                                |
 | `pageSize`     | integer | `10`    | whole number from 1 to **100** (the cap)                         |
+| `sort`         | string  | `fit`   | trimmed, exact lowercase match of one of the values in the table below; blank means `fit` |
 
 Blank or whitespace-only values are treated as "not supplied" (no filter).
 
@@ -131,7 +132,20 @@ quietly accept several of them. An **integer** is the same without the decimal p
 
 **Pipeline:** filter the whole dataset, score **every** match, sort the whole matching set,
 then slice the requested page. Page N is therefore always the N-th slice of one globally
-ranked list.
+ordered list (by fit, or by the requested `sort`).
+
+**Sorting.** The order is chosen by `sort`; the fit score is computed and returned for every
+home whatever the order. Every order is total and deterministic: ties are broken by the full
+fit order, i.e. the score rounded to 9 places (descending), newer first, source, id.
+
+| `sort`               | Order                                                              | Ties broken by          |
+| -------------------- | ------------------------------------------------------------------ | ----------------------- |
+| `fit` (default)      | fit score descending                                               | newer, source, id       |
+| `price_asc`          | price ascending                                                    | the `fit` order         |
+| `price_desc`         | price descending                                                   | the `fit` order         |
+| `newest`             | listed date descending                                             | the `fit` order (score, source, id) |
+| `size_desc`          | sqft descending                                                    | the `fit` order         |
+| `price_per_sqft_asc` | price / sqft ascending (the exact quotient, not a rounded one); homes with `sqft <= 0` after all others | the `fit` order |
 
 **Success (200)**
 
@@ -168,10 +182,13 @@ ranked list.
   "page": 1,
   "pageSize": 10,
   "totalPages": 1,
+  "sort": "fit",
   "referenceDate": "2026-10-23"
 }
 ```
 
+- `sort` is the order the items are in: the value that was used (`"fit"` when omitted or blank).
+  The single-listing response has no `sort`.
 - `key` is `source:id`. `id` is only unique within a feed, so `source` + `id` is the
   record identity (and the React key of each result card). Both parts are non-empty and
   contain neither `/` nor `:`: a `/` could not be routed as `/api/listings/{source}/{id}`
@@ -196,10 +213,13 @@ ranked list.
   "message": "One or more query parameters are invalid.",
   "details": [
     { "field": "minPrice", "message": "minPrice (500,000) must not be greater than maxPrice (100,000)" },
-    { "field": "pageSize", "message": "pageSize must be 1 or greater" }
+    { "field": "pageSize", "message": "pageSize must be 1 or greater" },
+    { "field": "sort", "message": "sort must be one of: fit, price_asc, price_desc, newest, size_desc, price_per_sqft_asc" }
   ]
 }
 ```
+
+An unknown `sort` (including a wrong-case one such as `PRICE_ASC`) is a 400 naming `sort`.
 
 **Every error has that same shape**, whatever its status, so a client needs one parser:
 `error` is a stable machine-readable code, `message` is for humans, and `details` is a
@@ -319,6 +339,9 @@ B8 is $27.5k off (0.89), and A2 is 3 days newer, so it wins on both. A4 is the n
 the five but 22 % over budget, so it lands last: budget dominates, recency separates
 near-equals.
 
+Fit is still computed and returned for every home under every `sort` (see the sorting table in
+section 4); only the order changes, and the Field always stays ranked by fit.
+
 With no `targetBudget` the same data ranks A5 (09-04), A4 (09-03), A2 (09-02), A3 (09-01)
 first: purely newest-first.
 
@@ -393,9 +416,9 @@ backend/
     validation.py   parse_search_query (defaults, limits, all errors at once) and
                     parse_target_budget (the single targetBudget value for the detail route)
     filtering.py    one predicate per filter, applied together
-    scoring.py      budget/recency formulas, weights, rank order
+    scoring.py      budget/recency formulas, weights, rank order, `order(items, sort)`
     pagination.py   slice a ranked list into a Page
-    search.py       filter -> score -> rank -> paginate
+    search.py       filter -> score -> order -> paginate
     repository.py   load the JSON file and the photo manifest; enforce the source+id identity rule and uniqueness
                     and that every manifest key names a listing
     models.py       Listing and Photo dataclasses
@@ -432,7 +455,7 @@ frontend/
     pages/ListingDetail.test.tsx
     components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
     components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
-    components/ResultsHeader.tsx  "4 homes fit · sorted by fit", the Field | List toggle; in List the
+    components/ResultsHeader.tsx  "4 homes fit · sorted by fit" (or by the chosen sort), the Field | List toggle; in List the Sort select and the
                                 Grid | Rows toggle, range and page and Per page; in Field the
                                 "top 100 of N" note
     components/FitField.tsx     the fit field: homes as buttons over an SVG, selection, keyboard,

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import type { SearchResponse } from "../api/types";
+import type { SearchResponse, SortOption } from "../api/types";
 import { describePreviousHomes, formatNumber } from "../format";
-import { FIELD_PAGE_SIZE, PAGE_SIZE_OPTIONS, type LayoutMode, type ViewMode } from "../searchState";
+import { describeSort, FIELD_PAGE_SIZE, PAGE_SIZE_OPTIONS, SORT_OPTIONS, type LayoutMode, type ViewMode } from "../searchState";
 
 export type ResultShape = "view" | "other" | "previous";
 
@@ -15,6 +15,9 @@ interface ResultsHeaderProps {
    */
   pageSize: string;
   onPageSizeChange: (pageSize: string) => void;
+  /** The order the user last asked for (the URL's), shown by the Sort select while that page loads and if it fails. */
+  sort: SortOption;
+  onSortChange: (sort: SortOption) => void;
   view: ViewMode;
   /**
    * How `result` relates to the view: "view" when it is shaped for it; "other" while a response shaped for the
@@ -39,9 +42,9 @@ function describeRange(result: SearchResponse): string {
 }
 
 /** "4 homes fit · sorted by fit"; "No homes fit these filters". */
-function describeResults(total: number): string {
+function describeResults(total: number, sort: SortOption): string {
   if (total === 0) return "No homes fit these filters";
-  return `${formatNumber(total)} ${total === 1 ? "home fits" : "homes fit"} · sorted by fit`;
+  return `${formatNumber(total)} ${total === 1 ? "home fits" : "homes fit"} · ${describeSort(sort)}`;
 }
 
 /** The Field view plots one page of up to 100; say so when more homes matched. */
@@ -50,17 +53,17 @@ function describeFieldRange(result: SearchResponse): string | null {
   return result.total > cap ? `Showing the top ${cap} of ${formatNumber(result.total)} homes` : null;
 }
 
-export function ResultsHeader({ result, pageSize, onPageSizeChange, view, resultShape, onViewChange, layout, onLayoutChange, children }: ResultsHeaderProps) {
+export function ResultsHeader({ result, pageSize, onPageSizeChange, sort, onSortChange, view, resultShape, onViewChange, layout, onLayoutChange, children }: ResultsHeaderProps) {
   const fieldRange =
     view !== "field" || resultShape === "other"
       ? null
       : resultShape === "previous"
-        ? describePreviousHomes(result.items.length, (result.page - 1) * result.pageSize + 1, result.total)
+        ? describePreviousHomes(result.items.length, (result.page - 1) * result.pageSize + 1, result.total, result.sort === "fit")
         : describeFieldRange(result);
   return (
     <header className="results-header">
       <div className="results-header__summary">
-        <h2 className="results-header__title">{describeResults(result.total)}</h2>
+        <h2 className="results-header__title">{describeResults(result.total, view === "field" ? "fit" : result.sort)}</h2>
         {view === "list" && resultShape === "view" && (
           <p className="results-header__range">
             {describeRange(result)} · Page {result.page} of {Math.max(result.totalPages, 1)}
@@ -91,6 +94,16 @@ export function ResultsHeader({ result, pageSize, onPageSizeChange, view, result
                 {PAGE_SIZE_OPTIONS.map((option) => (
                   <option key={option} value={option}>
                     {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="page-size">
+              <label htmlFor="sort">Sort</label>
+              <select id="sort" name="sort" value={sort} onChange={(event) => onSortChange(event.target.value as SortOption)}>
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>

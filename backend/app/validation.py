@@ -16,6 +16,7 @@ Rules (documented in the README):
 - page defaults to 1 and pageSize to 10; both must be whole numbers >= 1 and
   pageSize is capped at 100.
 - minPrice must not be greater than maxPrice.
+- sort defaults to "fit"; otherwise it must be exactly one of SORT_OPTIONS.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ from dataclasses import dataclass
 DEFAULT_PAGE = 1
 DEFAULT_PAGE_SIZE = 10
 MAX_PAGE_SIZE = 100
+SORT_OPTIONS = ("fit", "price_asc", "price_desc", "newest", "size_desc", "price_per_sqft_asc")
+DEFAULT_SORT = "fit"
 
 # [0-9] rather than \d: \d also matches non-ASCII digits (e.g. Arabic-Indic),
 # which int()/float() would happily convert. Fullmatch, so no trailing junk.
@@ -45,6 +48,7 @@ class SearchQuery:
     target_budget: float | None = None
     page: int = DEFAULT_PAGE
     page_size: int = DEFAULT_PAGE_SIZE
+    sort: str = DEFAULT_SORT
 
 
 @dataclass(frozen=True)
@@ -143,6 +147,11 @@ def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
     page_size = _parse_whole_number("pageSize", raw.get("pageSize"), errors)
     city = _parse_text(raw.get("city"))
     keyword = _parse_text(raw.get("keyword"))
+    sort = _parse_text(raw.get("sort"))
+    if sort is None:
+        sort = DEFAULT_SORT
+    elif sort not in SORT_OPTIONS:
+        errors.add("sort", f"sort must be one of: {', '.join(SORT_OPTIONS)}")
 
     if min_price is not None and min_price < 0:
         errors.add("minPrice", "minPrice must be 0 or greater")
@@ -183,4 +192,5 @@ def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
         target_budget=target_budget,
         page=page,
         page_size=page_size,
+        sort=sort,
     )

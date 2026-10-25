@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavigationType, Route, Routes, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
-import type { SearchFormValues, SearchRequest } from "./api/types";
+import type { SearchFormValues, SearchRequest, SortOption } from "./api/types";
 import { EmptyResults } from "./components/EmptyResults";
 import { FitField } from "./components/FitField";
 import { Pagination } from "./components/Pagination";
@@ -13,6 +13,7 @@ import { formatDate } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
 import { ListingDetail } from "./pages/ListingDetail";
 import {
+  DEFAULT_SORT,
   defaultView,
   EMPTY_FORM,
   explicitViewFromSearchParams,
@@ -23,6 +24,7 @@ import {
   type LayoutMode,
   layoutFromSearchParams,
   listPageFromField,
+  orderListings,
   type FilterField,
   requestFromSearchParams,
   searchParamsFromRequest,
@@ -161,6 +163,7 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
   // that, so page 2 keeps page 1's filters even if a later search was rejected.
   const urlView = viewFromSearchParams(searchParams);
   const layout = layoutFromSearchParams(searchParams);
+  const urlRequest = requestFromSearchParams(searchParams);
   const [form, setForm] = useState<SearchFormValues>(() => formFromRequest(requestFromSearchParams(searchParams)));
   const { status, data, dataRequest, error, search } = listingSearch;
   // The rendered view follows the rule in useRenderedView; before the first results there is only the URL's.
@@ -195,13 +198,13 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
 
   function handleSubmit() {
     // Any new submission starts from page 1.
-    go({ ...form, page: 1 });
+    go({ ...form, page: 1, sort: urlRequest.sort });
   }
 
   // The sentence's × buttons and the empty-state buttons edit the search on
   // screen, so the form follows them, and like Search they start again from page 1.
   function searchWith(changes: Partial<SearchFormValues>) {
-    const merged: SearchRequest = { ...(listRequest ?? { ...form, page: 1 }), ...changes, page: 1 };
+    const merged: SearchRequest = { ...(listRequest ?? { ...form, page: 1, sort: urlRequest.sort }), ...changes, page: 1 };
     setForm(formFromRequest(merged));
     go(merged);
   }
@@ -217,7 +220,7 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
 
   function handleReset() {
     setForm(EMPTY_FORM);
-    go({ ...EMPTY_FORM, page: 1 });
+    go({ ...EMPTY_FORM, page: 1, sort: DEFAULT_SORT });
   }
 
   function handlePageChange(page: number) {
@@ -229,6 +232,11 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
     if (!listRequest || next === view) return;
     show(next);
     go(listRequest, { keepForm: true }, next);
+  }
+
+  // Another order is a re-view like paging: page 1 of the same filters, the typed form untouched.
+  function handleSortChange(sort: SortOption) {
+    if (listRequest) go({ ...listRequest, sort, page: 1 }, { keepForm: true });
   }
 
   // The same homes laid out another way: only the URL changes, nothing is fetched.
@@ -249,12 +257,11 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
 
   const busy = status === "loading";
   const fieldErrors = groupFieldErrors(error);
-  const urlRequest = requestFromSearchParams(searchParams);
   const dataIsField = dataRequest !== null && isFieldRequest(dataRequest);
   // The request that produced a Field response is not a List request (page size 100 is no List option),
   // so List paging comes from the URL, which Field view leaves as the user had it.
   const listRequest: SearchRequest | null =
-    dataRequest && dataIsField ? { ...dataRequest, page: urlRequest.page, pageSize: urlRequest.pageSize } : dataRequest;
+    dataRequest && dataIsField ? { ...dataRequest, page: urlRequest.page, pageSize: urlRequest.pageSize, sort: urlRequest.sort } : dataRequest;
   const linkSearch = listRequest ? searchParamsFromRequest(listRequest, view, layout).toString() : "";
   // Just after a switch, and for good if the new view's own request fails, the response on screen has the
   // other view's shape. The List cuts its page out of a Field response (the same ranked homes, so the rows are
@@ -316,6 +323,8 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
                 result={listPage ?? data}
                 pageSize={form.pageSize}
                 onPageSizeChange={handlePageSizeChange}
+                sort={urlRequest.sort}
+                onSortChange={handleSortChange}
                 view={view}
                 resultShape={resultShape}
                 onViewChange={handleViewChange}
@@ -328,9 +337,10 @@ function SearchPage({ listingSearch, renderedView }: { listingSearch: ListingSea
                 <EmptyResults request={dataRequest} onSearch={searchWith} />
               ) : view === "field" ? (
                 <FitField
-                  listings={dataIsField || fieldPlotsListPage ? data.items : []}
+                  listings={dataIsField ? data.items : fieldPlotsListPage ? orderListings(data.items, DEFAULT_SORT) : []}
                   total={data.total}
                   firstRank={fieldPlotsListPage ? (data.page - 1) * data.pageSize + 1 : null}
+                  previousRanked={data.sort === DEFAULT_SORT}
                   referenceDate={data.referenceDate}
                   budget={targetBudget}
                   pulseOnMount={pulseOnArrival}

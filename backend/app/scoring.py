@@ -41,6 +41,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from fractions import Fraction
 
 from .models import Listing
 
@@ -99,3 +100,30 @@ def rank_key(item: ScoredListing) -> tuple[float, int, str, str]:
 
 def rank(items: list[ScoredListing]) -> list[ScoredListing]:
     return sorted(items, key=rank_key)
+
+
+def _sort_key(sort: str):
+    if sort == "price_asc":
+        return lambda item: (item.listing.price,)
+    if sort == "price_desc":
+        return lambda item: (-item.listing.price,)
+    if sort == "newest":
+        return lambda item: (-item.listing.listed_date.toordinal(),)
+    if sort == "size_desc":
+        return lambda item: (-item.listing.sqft,)
+    if sort == "price_per_sqft_asc":
+        # Exact quotient; homes without a meaningful sqft go after all others.
+        return lambda item: (
+            (0, Fraction(item.listing.price) / item.listing.sqft)
+            if item.listing.sqft > 0
+            else (1, Fraction(0)),
+        )
+    raise ValueError(f"unknown sort: {sort}")
+
+
+def order(items: list[ScoredListing], sort: str = "fit") -> list[ScoredListing]:
+    """Total, deterministic order: the chosen key, then the full fit rank_key."""
+    if sort == "fit":
+        return rank(items)
+    primary = _sort_key(sort)
+    return sorted(items, key=lambda item: (primary(item), rank_key(item)))

@@ -42,7 +42,7 @@ function listing(overrides: Partial<ListingResult>): ListingResult {
 }
 
 function page(items: ListingResult[], overrides: Partial<SearchResponse> = {}): SearchResponse {
-  return { items, total: items.length, page: 1, pageSize: 12, totalPages: items.length ? 1 : 0, referenceDate: "2026-10-23", ...overrides };
+  return { items, total: items.length, page: 1, pageSize: 12, totalPages: items.length ? 1 : 0, sort: "fit", referenceDate: "2026-10-23", ...overrides };
 }
 
 function ok(body: unknown): Response {
@@ -2806,5 +2806,240 @@ describe("App rendered view through a listing's page and browser history", () =>
     await act(async () => forward.resolve());
     await settled();
     expect(cards()).toHaveLength(4);
+  });
+});
+
+// Twelve homes in fit order with twelve different prices, so every sort differs from the fit order.
+const PRICED_HOMES: ListingResult[] = SAMPLE_HOMES.map((home, index) => ({
+  ...home,
+  price: 300000 + ((index * 5) % 12) * 10000,
+  relevanceScore: 0.9 - index * 0.01,
+}));
+const BY_PRICE = [...PRICED_HOMES].sort((a, b) => a.price - b.price).map((home) => home.address);
+const BY_PRICE_DESC = [...BY_PRICE].reverse();
+const FIT_ORDER = PRICED_HOMES.map((home) => home.address);
+
+/** Stands in for the API over PRICED_HOMES: fit order, or price ascending / descending, paged like the real one. */
+function pricedApi(url: string): Promise<Response> {
+  const params = new URL(url, "http://localhost").searchParams;
+  const sort = (params.get("sort") ?? "fit") as SearchResponse["sort"];
+  const pageSize = Number(params.get("pageSize"));
+  const pageNumber = Number(params.get("page"));
+  const ordered = sort === "price_asc" ? [...PRICED_HOMES].sort((a, b) => a.price - b.price) : sort === "price_desc" ? [...PRICED_HOMES].sort((a, b) => b.price - a.price) : PRICED_HOMES;
+  const items = ordered.slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
+  return Promise.resolve(ok(page(items, { total: 12, page: pageNumber, pageSize, totalPages: Math.ceil(12 / pageSize), sort })));
+}
+
+function addresses(): Array<string | null | undefined> {
+  return rowText(".listing-card__address");
+}
+
+describe("App sort", () => {
+  it("choosing a sort re-views: page 1, sort in the URL, the typed form and the layout kept", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(pricedApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?pageSize=6&page=2");
+    await screen.findByText("Showing 7–12 of 12 results · Page 2 of 2");
+    await user.type(screen.getByLabelText("Min price (USD)"), "250000");
+
+    await user.selectOptions(screen.getByLabelText("Sort"), "Price: low to high");
+
+    await screen.findByText("Showing 1–6 of 12 results · Page 1 of 2");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=6&page=1&sort=price_asc");
+    expect(currentLocation()).toBe("/?pageSize=6&sort=price_asc");
+    expect(screen.getByLabelText("Sort")).toHaveValue("price_asc");
+    expect(screen.getByLabelText("Min price (USD)")).toHaveValue("250000");
+    expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { level: 2, name: "12 homes fit · sorted by price, low to high" })).toBeInTheDocument();
+    expect(addresses()).toEqual(BY_PRICE.slice(0, 6));
+
+    await user.selectOptions(screen.getByLabelText("Sort"), "Best fit");
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=6&page=1");
+    expect(currentLocation()).toBe("/?pageSize=6");
+    expect(screen.getByLabelText("Min price (USD)")).toHaveValue("250000");
+  });
+
+  it("keeps the Rows layout when the sort changes", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(pricedApi));
+    renderApp("/?layout=rows");
+    await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
+
+    await user.selectOptions(screen.getByLabelText("Sort"), "Price: high to low");
+
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by price, high to low" });
+    expect(currentLocation()).toBe("/?sort=price_desc&layout=rows");
+    expect(screen.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("offers the six options with their labels", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(pricedApi));
+    renderApp("/");
+    await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
+    const labels = within(screen.getByLabelText("Sort")).getAllByRole("option").map((option) => option.textContent);
+    expect(labels).toEqual(["Best fit", "Price: low to high", "Price: high to low", "Newest", "Largest", "Price per sq ft: low to high"]);
+  });
+
+  it.each([
+    ["price_asc", "sorted by price, low to high"],
+    ["price_desc", "sorted by price, high to low"],
+    ["newest", "newest first"],
+    ["size_desc", "largest first"],
+    ["price_per_sqft_asc", "sorted by price per sq ft, low to high"],
+    ["fit", "sorted by fit"],
+  ])("the header says how %s is sorted", async (sort, text) => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => pricedApi(url).then((r) => r.json()).then((body) => ok({ ...body, sort }))));
+    renderApp(`/?sort=${sort}`);
+    expect(await screen.findByRole("heading", { level: 2, name: `12 homes fit · ${text}` })).toBeInTheDocument();
+    expect(screen.getByLabelText("Sort")).toHaveValue(sort);
+  });
+
+  it("sends the sort with the List request, shows that order, and numbers it across pages", async () => {
+    const fetchMock = vi.fn().mockImplementation(pricedApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?pageSize=6&page=2&sort=price_asc");
+
+    await screen.findByText("Showing 7–12 of 12 results · Page 2 of 2");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=6&page=2&sort=price_asc");
+    expect(addresses()).toEqual(BY_PRICE.slice(6, 12));
+    expect(rowText(".listing-card__rank")).toEqual(["07", "08", "09", "10", "11", "12"]);
+  });
+
+  it("Rows follow the sort and its numbering", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(pricedApi));
+    const { container } = renderApp("/?sort=price_desc&layout=rows");
+    await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
+    const rows = Array.from(container.querySelectorAll(".index-list__item"));
+    expect(rows.map((row) => row.querySelector(".listing-row__address")?.textContent)).toEqual(BY_PRICE_DESC);
+    expect(rows.map((row) => row.querySelector(".listing-row__no")?.textContent).slice(0, 3)).toEqual(["01", "02", "03"]);
+  });
+
+  it("falls back to fit when the URL's sort is unknown, and never sends it", async () => {
+    const fetchMock = vi.fn().mockImplementation(pricedApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?sort=bogus");
+
+    await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1");
+    expect(screen.getByLabelText("Sort")).toHaveValue("fit");
+    expect(addresses()).toEqual(FIT_ORDER);
+  });
+
+  it("the Field asks without a sort, ranks by fit and has no Sort control; List then shows price order", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(pricedApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?targetBudget=500000&sort=price_asc", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
+    expect(screen.queryByLabelText("Sort")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
+    expect(selectedAddress()).toBe(FIT_ORDER[0]);
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by price, low to high" });
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=12&page=1&sort=price_asc");
+    expect(currentLocation()).toBe("/?targetBudget=500000&sort=price_asc&view=list");
+    expect(addresses()).toEqual(BY_PRICE);
+    expect(screen.getByLabelText("Sort")).toHaveValue("price_asc");
+  });
+
+  it("a failed toggle to List shows the previous results in the chosen order, with the note", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page(PRICED_HOMES, { pageSize: 100 })))
+      .mockImplementationOnce(() => gate.promise.then(() => Promise.reject(new TypeError("Failed to fetch"))))
+      .mockImplementation(pricedApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?targetBudget=500000&pageSize=6&page=2&sort=price_asc", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+
+    await user.click(screen.getByRole("button", { name: "List" }));
+    expect(addresses()).toEqual(BY_PRICE.slice(6, 12));
+
+    await act(async () => gate.resolve());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
+    expect(addresses()).toEqual(BY_PRICE.slice(6, 12));
+    expect(rowText(".listing-card__rank")).toEqual(["07", "08", "09", "10", "11", "12"]);
+    expect(screen.getByRole("heading", { level: 2, name: "12 homes fit · sorted by price, low to high" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=6&page=2&sort=price_asc&view=list");
+  });
+
+  it("a failed toggle to the Field plots a price-sorted List page in fit order and does not claim fit ranks", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    const sortedPage = [...PRICED_HOMES].sort((a, b) => a.price - b.price).slice(0, 6);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(page(sortedPage, { total: 12, pageSize: 6, totalPages: 2, sort: "price_asc" })))
+        .mockImplementationOnce(() => gate.promise.then(() => Promise.reject(new TypeError("Failed to fetch")))),
+    );
+
+    renderApp("/?targetBudget=500000&pageSize=6&sort=price_asc&view=list");
+    await screen.findByText("Showing 1–6 of 12 results · Page 1 of 2");
+    await user.click(screen.getByRole("button", { name: "Field" }));
+    await act(async () => gate.resolve());
+
+    await screen.findByRole("alert");
+    const fitOrdered = sortedPage.map((home) => home.address).sort((a, b) => FIT_ORDER.indexOf(a!) - FIT_ORDER.indexOf(b!)).map((address) => address!.split(",")[0]);
+    expect(homeButtons().map((button) => button.getAttribute("aria-label")?.split(",")[0])).toEqual(fitOrdered);
+    expect(selectedAddress()).toBe(fitOrdered[0]);
+    expect(screen.getByText("Showing the 6 homes from your previous search")).toBeInTheDocument();
+    expect(screen.queryByText(/ranked 1–6/)).not.toBeInTheDocument();
+  });
+
+  it("a sort other than fit cannot be cut from a Field response that holds only the top hundred", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<void>();
+    const hundred = Array.from({ length: 100 }, (_, index) => ({ ...PRICED_HOMES[index % 12], key: `MLS_Z:Z${index}`, id: `Z${index}` }));
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(page(hundred, { total: 140, pageSize: 100, totalPages: 2 })))
+        .mockImplementationOnce(() => gate.promise.then(() => Promise.reject(new TypeError("Failed to fetch")))),
+    );
+
+    renderApp("/?targetBudget=500000&sort=price_asc", "field");
+    await waitFor(() => expect(homeButtons()).toHaveLength(100));
+    await user.click(screen.getByRole("button", { name: "List" }));
+    await act(async () => gate.resolve());
+
+    expect(await screen.findByRole("heading", { name: "Page 1 could not be loaded." })).toBeInTheDocument();
+  });
+
+  it("opening a home and coming back keeps the sort", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation((url: string) => (url.startsWith("/api/listings/MLS_C/") ? Promise.resolve(ok(A2_DETAIL)) : pricedApi(url)));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?pageSize=6&sort=price_desc");
+    await screen.findByText("Showing 1–6 of 12 results · Page 1 of 2");
+    expect(addresses()).toEqual(BY_PRICE_DESC.slice(0, 6));
+
+    await user.click(within(cards()[0]).getByRole("link", { name: BY_PRICE_DESC[0] }));
+
+    await screen.findByRole("heading", { level: 1 });
+    expect(currentLocation()).toBe("/listing/MLS_C/C3?pageSize=6&sort=price_desc");
+
+    await user.click(screen.getByRole("link", { name: /^Back to your/ }));
+
+    await screen.findByRole("list", { name: "Listings" });
+    expect(currentLocation()).toBe("/?pageSize=6&sort=price_desc");
+    await waitFor(() => expect(addresses()).toEqual(BY_PRICE_DESC.slice(0, 6)));
+    expect(screen.getByLabelText("Sort")).toHaveValue("price_desc");
   });
 });

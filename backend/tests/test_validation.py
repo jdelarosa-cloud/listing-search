@@ -6,6 +6,7 @@ from app.validation import (
     DEFAULT_PAGE,
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
+    SORT_OPTIONS,
     SearchQuery,
     SearchValidationError,
     parse_search_query,
@@ -162,3 +163,30 @@ def test_parse_target_budget_alone_rejects_what_search_rejects(value):
     assert [(e.field, e.message) for e in excinfo.value.errors] == [
         ("targetBudget", errors_for({"targetBudget": value})["targetBudget"][0])
     ]
+
+
+class TestSort:
+    MESSAGE = "sort must be one of: fit, price_asc, price_desc, newest, size_desc, price_per_sqft_asc"
+
+    def test_defaults_to_fit(self):
+        assert parse_search_query({}).sort == "fit"
+        assert SearchQuery().sort == "fit"
+
+    @pytest.mark.parametrize("value", SORT_OPTIONS)
+    def test_accepts_each_option(self, value):
+        assert parse_search_query({"sort": value}).sort == value
+
+    @pytest.mark.parametrize("value", ["", "   ", None])
+    def test_blank_means_fit(self, value):
+        assert parse_search_query({"sort": value}).sort == "fit"
+
+    def test_padding_is_trimmed(self):
+        assert parse_search_query({"sort": "  price_asc "}).sort == "price_asc"
+
+    @pytest.mark.parametrize("value", ["PRICE_ASC", "Fit", "bogus", "price", "price asc", "price_asc,newest"])
+    def test_wrong_case_and_unknown_values_are_one_error(self, value):
+        assert errors_for({"sort": value}) == {"sort": [self.MESSAGE]}
+
+    def test_reported_with_every_other_error(self):
+        grouped = errors_for({"sort": "bogus", "minPrice": "x", "page": "0"})
+        assert grouped == {"minPrice": ["minPrice must be a number"], "page": ["page must be 1 or greater"], "sort": [self.MESSAGE]}

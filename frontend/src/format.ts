@@ -106,9 +106,9 @@ export function plural(count: number, one: string, many: string): string {
  * "Showing the 4 homes from your previous search"; "Showing the 10 homes from your previous search, ranked 11–20
  * of 25": a page of results kept on screen after a request failed, never passed off as every match.
  */
-export function describePreviousHomes(count: number, firstRank: number, total: number): string {
+export function describePreviousHomes(count: number, firstRank: number, total: number, ranked = true): string {
   const shown = `Showing the ${plural(count, "home", "homes")} from your previous search`;
-  if (count >= total) return shown;
+  if (count >= total || !ranked) return shown;
   const last = firstRank + count - 1;
   const ranks = count === 1 ? formatNumber(firstRank) : `${formatNumber(firstRank)}–${formatNumber(last)}`;
   return `${shown}, ranked ${ranks} of ${formatNumber(total)}`;

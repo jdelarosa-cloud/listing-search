@@ -44,6 +44,7 @@ export function buildQueryString(request: SearchRequest): string {
     if (value !== "") params.set(field, value);
   }
   params.set("page", String(request.page));
+  if (request.sort !== "fit") params.set("sort", request.sort);
   return params.toString();
 }
 
