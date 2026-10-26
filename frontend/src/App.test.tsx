@@ -3147,6 +3147,7 @@ describe("App money shorthand and friendly errors", () => {
     await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=60000"));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=60000&pageSize=12&page=1");
     expect(await screen.findByRole("button", { name: "Remove filter: Near $60,000" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("60000");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -3158,6 +3159,8 @@ describe("App money shorthand and friendly errors", () => {
 
     expect(await screen.findByRole("button", { name: "Remove filter: Near $60,000" })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=60000&pageSize=12&page=1");
+    // The URL itself is not rewritten.
+    expect(currentLocation()).toBe("/?targetBudget=60k");
   });
 
   it("names the budget blank, with a hint, instead of the API's parameter", async () => {

@@ -188,6 +188,17 @@ describe("ListingDetail", () => {
     expect(await screen.findByText("Priced exactly at your $600,000 target.")).toBeInTheDocument();
   });
 
+  it("reads shorthand in the link's budget and requests the plain decimal", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respond(200, A2));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDetail("/listing/MLS_A/A2?targetBudget=60k");
+
+    expect(await screen.findByText("456 Oak Ave")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/listings/MLS_A/A2?targetBudget=60000", expect.anything());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("reads the score breakdown to screen readers, not only on hover", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
 

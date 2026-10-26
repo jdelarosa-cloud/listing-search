@@ -217,9 +217,9 @@ export function filterKey(request: SearchRequest): string {
 }
 
 /**
- * Reads a search back out of the page URL. Filters pass through untouched (money
- * shorthand like "60k" is read as plain decimals) so the API validates them as usual and a bad value is reported next to its
- * field. A page size the form cannot show, or a page that is not a positive
+ * Reads a search back out of the page URL. Filters pass through for the API to validate
+ * as usual, so a bad value is reported next to its field, except that money shorthand like "60k" is read as a plain
+ * decimal. A page size the form cannot show, or a page that is not a positive
  * whole number, falls back to the default instead of producing an error the
  * user has no input to fix.
  */
@@ -272,7 +272,7 @@ const ERROR_LABELS: Record<string, string> = {
   sort: "Sort",
 };
 
-// Longest names first so "pageSize" is matched whole rather than as "page";  keeps "sorted" and "homepage" intact.
+// Longest names first so "pageSize" is matched whole rather than as "page"; keeps "sorted" and "homepage" intact.
 const ERROR_NAMES = new RegExp(`\\b(${Object.keys(ERROR_LABELS).sort((a, b) => b.length - a.length).join("|")})\\b`, "g");
 
 /**

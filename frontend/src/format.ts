@@ -11,7 +11,9 @@ const DAY_MS = 86_400_000;
 // Same plain-decimal rule the API validates numbers with: text it would reject is shown as typed.
 const PLAIN_NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
 
-const MONEY_SHORTHAND = /^([+-]?)\s*\$?\s*([+-]?)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)\s*([km])?$/i;
+// Each whitespace run is tied to the token that must follow it, so a failed match cannot split a run of spaces
+// several ways and backtrack (a sign plus thousands of spaces stays linear). Groups: sign, sign after "$", number, suffix.
+const MONEY_SHORTHAND = /^([+-]?)(?:\s*\$)?(?:\s*([+-]))?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:\s*([km]))?$/i;
 
 /**
  * What a person types into a money blank ("60k", "$60,000", "1.2m") as the plain decimal the API accepts. The
@@ -25,17 +27,17 @@ export function normalizeMoney(text: string): string {
   if (!match || (match[1] && match[2])) return trimmed;
   const [, signBefore, signAfter, number, suffix] = match;
   const [whole, fraction = ""] = number.replace(/,/g, "").split(".");
-  const shift = { k: 3, m: 6 }[suffix?.toLowerCase() as "k" | "m"] ?? 0;
+  const shift = !suffix ? 0 : suffix.toLowerCase() === "k" ? 3 : 6;
   const digits = (whole + fraction).padEnd(whole.length + shift, "0");
   const point = whole.length + shift;
   const integer = digits.slice(0, point).replace(/^0+(?=\d)/, "") || "0";
   const decimals = digits.slice(point).replace(/0+$/, "");
-  return `${signBefore || signAfter}${integer}${decimals ? `.${decimals}` : ""}`;
+  return `${signBefore || signAfter || ""}${integer}${decimals ? `.${decimals}` : ""}`;
 }
 
 /**
  * The budget a text stands for when the API would accept it and score against it: a finite plain decimal
- * above zero, surrounding spaces ignored. Null otherwise, including for "1e5" or "0x10", which Number() would read
+ * above zero, surrounding spaces ignored and shorthand like "60k" read first. Null otherwise, including for "1e5" or "0x10", which Number() would read
  * but the API rejects. The same text converts to the same double here as in the API's float().
  */
 export function parsePositiveBudget(text: string): number | null {

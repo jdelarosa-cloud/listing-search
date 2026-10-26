@@ -6,7 +6,7 @@ import { FactsStrip } from "../components/FactsStrip";
 import { LocationMap } from "../components/LocationMap";
 import { PhotoCarousel } from "../components/PhotoCarousel";
 import { WhyItFits } from "../components/WhyItFits";
-import { formatPrice, plural } from "../format";
+import { formatPrice, normalizeMoney, plural } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
 import { describeFieldError, filterKey, requestFromSearchParams } from "../searchState";
 
@@ -24,7 +24,8 @@ export function ListingDetail({ resultsOnScreen = null }: ListingDetailProps) {
   const { source = "", id = "" } = useParams();
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  const targetBudget = searchParams.get("targetBudget") ?? "";
+  // A link may carry shorthand ("60k"); the API is sent the plain decimal, as the search page does.
+  const targetBudget = normalizeMoney(searchParams.get("targetBudget") ?? "");
   const state = useListingDetail(source, id, targetBudget);
 
   // Opening a card from far down the results would otherwise land mid-page.

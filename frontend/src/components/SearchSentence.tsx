@@ -25,12 +25,13 @@ interface BlankSpec {
   money?: boolean;
 }
 
+// Money blanks use the text keyboard: a phone's decimal keypad has no k, m, $ or comma for "60k".
 const BLANKS: Record<FilterField, BlankSpec> = {
   city: { name: "city", label: "City", placeholder: "anywhere", inputMode: "text" },
-  targetBudget: { name: "targetBudget", label: "Target budget (USD)", placeholder: "any budget", inputMode: "decimal", money: true },
+  targetBudget: { name: "targetBudget", label: "Target budget (USD)", placeholder: "any budget", inputMode: "text", money: true },
   minBedrooms: { name: "minBedrooms", label: "Min bedrooms", placeholder: "any", inputMode: "numeric" },
-  minPrice: { name: "minPrice", label: "Min price (USD)", placeholder: "no minimum", inputMode: "decimal", money: true },
-  maxPrice: { name: "maxPrice", label: "Max price (USD)", placeholder: "no maximum", inputMode: "decimal", money: true },
+  minPrice: { name: "minPrice", label: "Min price (USD)", placeholder: "no minimum", inputMode: "text", money: true },
+  maxPrice: { name: "maxPrice", label: "Max price (USD)", placeholder: "no maximum", inputMode: "text", money: true },
   keyword: { name: "keyword", label: "Keyword in description", placeholder: "anything", inputMode: "text" },
 };
 

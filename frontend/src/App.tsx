@@ -9,7 +9,7 @@ import { ResultsHeader, type ResultShape } from "./components/ResultsHeader";
 import { ResultsIndex } from "./components/ResultsIndex";
 import { MapSkeleton, ResultsSkeleton } from "./components/ResultsSkeleton";
 import { SearchSentence } from "./components/SearchSentence";
-import { formatDate, parsePositiveBudget } from "./format";
+import { formatDate, normalizeMoney, parsePositiveBudget } from "./format";
 import { useListingSearch, type ListingSearchState, type SearchError } from "./hooks/useListingSearch";
 import { ListingDetail } from "./pages/ListingDetail";
 import {
@@ -83,6 +83,11 @@ export function App() {
 function searchKey(params: URLSearchParams): string {
   const search = new URLSearchParams(params);
   search.delete("layout");
+  // "60k" and "60000" are the same search.
+  for (const name of ["targetBudget", "minPrice", "maxPrice"]) {
+    const value = search.get(name);
+    if (value !== null) search.set(name, normalizeMoney(value));
+  }
   search.sort();
   return search.toString();
 }
@@ -141,7 +146,8 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
     const params = searchParamsFromRequest(request, nextView, layout);
     // Re-running the search already in the URL replaces its history entry
     // instead of stacking a duplicate.
-    const replace = params.toString() === searchParams.toString();
+    // Compared canonically, so a shorthand URL ("60k") is the same search as its plain form ("60000").
+    const replace = params.toString() === searchParamsFromRequest(requestFromSearchParams(searchParams), view, layout).toString();
     setSearchParams(params, { replace, state });
   }
 
