@@ -15,6 +15,7 @@ const leaflet = vi.hoisted(() => {
     fitBounds = vi.fn();
     setView = vi.fn();
     panTo = vi.fn();
+    closePopup = vi.fn();
     getBounds = vi.fn(() => ({ contains: () => this.inView }));
     constructor(readonly container: HTMLElement) {}
   }
@@ -346,21 +347,15 @@ describe("HomesMap", () => {
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
   });
 
-  it("when the selected home is picked again, pans back to it if it is out of view and reopens its popup, still without a refit", () => {
-    const { update } = renderMap({ selectedKey: "MLS_A:A4", selectionNonce: 1 });
+  it("closes the open popup when the selection clears, and not before", () => {
+    const { update } = renderMap({ selectedKey: "MLS_A:A4" });
     const map = created.maps[0];
-    const marker = created.circles[2];
-    expect(marker.openPopup).toHaveBeenCalledTimes(1);
-
-    // Nothing new picked: a re-render alone leaves the popup and the view as the user left them.
     update({});
-    expect(marker.openPopup).toHaveBeenCalledTimes(1);
+    expect(map.closePopup).not.toHaveBeenCalled();
 
-    map.inView = false;
-    update({ selectionNonce: 2 });
-    expect(map.panTo).toHaveBeenCalledWith([38.74, -77.199]);
-    expect(marker.openPopup).toHaveBeenCalledTimes(2);
-    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    update({ selectedKey: null });
+    expect(map.closePopup).toHaveBeenCalledTimes(1);
+    expect(created.circles[2].openPopup).toHaveBeenCalledTimes(1);
   });
 
   it("draws a plain box saying the map could not be drawn when Leaflet throws on mount", () => {

@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (340 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
+Frontend (344 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -98,7 +98,7 @@ photo shimmer, price per square foot, the actionable empty states, the detail ph
 carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
 exposed), the card carousel (arrows that do not navigate, swipe that does not open the
 listing, one image per card, no button inside a link; compact rows have a static thumbnail and no carousel buttons) and the `useCarousel` / `useSwipe`
-hooks), the Map (with Leaflet mocked in `HomesMap.test.tsx`: one map per mount, removed on unmount, the OpenStreetMap tiles, attribution and origin-only referrer, one circle marker per home with the selected one drawn apart and the old ones removed when the homes change, markup in an address shown as text, refitting only when the homes or the user change, the user's dot, popups with the distance, a home picked again panned back to; in `App.test.tsx` the map is a stand-in that plots each home as a button: selection from the map or the panel (kept through the nearest-first reorder and Forget), rows by fit and nearest first, the location control located / declined / timed out / unsupported / never answering, an answer after the search page was left dropped, the position (or its first two decimals) never reaching a request, the URL, history or storage, and the previous results kept, in the new view, when the request after a Map / List switch fails) and the detail page's mini field, plus type checking and a production build:
+hooks), the Map (with Leaflet mocked in `HomesMap.test.tsx`: one map per mount, removed on unmount, the OpenStreetMap tiles, attribution and origin-only referrer, one circle marker per home with the selected one drawn apart and the old ones removed when the homes change, markup in an address shown as text, refitting only when the homes or the user change, the user's dot, popups with the distance, the popup closing when the selection clears; in `App.test.tsx` the map is a stand-in that plots each home as a button: selection from the map or the panel, the row opening into its mini view and closing again on a second click or Escape (kept through the nearest-first reorder and Forget), rows by fit and nearest first, the location control located / declined / timed out / unsupported / never answering, an answer after the search page was left dropped, the position (or its first two decimals) never reaching a request, the URL, history or storage, and the previous results kept, in the new view, when the request after a Map / List switch fails) and the detail page's mini field, plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -481,7 +481,9 @@ frontend/
                                 the "You are here" dot, refitting and panning
     components/HomesMap.test.tsx  HomesMap against a mocked Leaflet
     components/MapRow.tsx       one home in the Map's panel: rank, thumbnail, address and place,
-                                price, fit badge, distance; a select button and an "Open home" link
+                                price, fit badge, distance; the header toggle and a closed row's "Open home" link
+    components/MapRowDetails.tsx  the open row's mini view: carousel, facts, fit and reason, status
+                                and dates, description, "Open home" pill
     components/FitBackdrop.tsx  the SVG axes, fit zones and crosshair of the detail page's mini field
     components/MiniFitField.tsx one home on the fit field, on the detail page (no interaction)
     components/ResultsSkeleton.tsx  six shimmering placeholders (cards or rows), or one box the
@@ -599,9 +601,14 @@ header, the page title and this README); the score is called **"fit"** everywher
     draw, a hairline box says "Map could not be drawn" and the panel still works.
   - The **panel** starts with "Use my location", then "By fit" (or "Nearest first") over the
     homes as dense rows: rank, a small thumbnail, address and place, price, the fit badge and,
-    once located, "3.2 mi". Each row is a button that selects its home on the map (the row gets
-    an ink hairline and `aria-current`); selecting a marker scrolls its row into view (instantly
-    under `prefers-reduced-motion`). Each row also has its own **Open home →** link, so the
+    once located, "3.2 mi". Each row is a button that selects its home on the map and opens
+    it in place into a **mini view**, one at a time (`aria-expanded` / `aria-controls`): the
+    photo carousel, the facts line, the fit badge and reason line, Status / Listed (and "From
+    you" once located), a three-line description and an **Open home →** pill to the listing with
+    the search kept. Clicking the open row's header again, or Escape inside it (focus returns to
+    the header), closes it and clears the selection, which also closes the marker's popup.
+    Selecting a marker opens its row; the opened row scrolls into view (instantly under
+    `prefers-reduced-motion`). A closed row keeps its own small **Open home →** link, so the
     keyboard path to a listing never needs the map.
   - **Use my location** asks the browser only when clicked, for a coarse fix (no high accuracy,
     up to a minute old, 10 s timeout). While it waits the line reads "Finding you…" and the

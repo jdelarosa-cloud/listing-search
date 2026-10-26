@@ -302,6 +302,8 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
                     listings={mapListings}
                     firstRank={mapFirstRank}
                     linkSearch={linkSearch}
+                    referenceDate={data?.referenceDate ?? ""}
+                    targetBudget={targetBudget}
                     busy={busy}
                     location={yourLocation}
                     onLocationChange={setYourLocation}

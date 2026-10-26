@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ListingResult } from "../api/types";
 import { distanceMiles, type Coordinates } from "../geo";
@@ -38,6 +38,9 @@ interface MapViewProps {
   /** Rank of the first listing. */
   firstRank: number;
   linkSearch: string;
+  referenceDate: string;
+  /** The parsed target budget the scores used; null when the search had none. */
+  targetBudget: number | null;
   /** A newer search is loading: the homes stay, the panel dimmed, until it replaces them. */
   busy: boolean;
   /**
@@ -49,9 +52,8 @@ interface MapViewProps {
 }
 
 /** The homes on a map beside a panel listing the same homes; on request, the user's position and the distance to each. */
-export function MapView({ listings, firstRank, linkSearch, busy, location, onLocationChange }: MapViewProps) {
+export function MapView({ listings, firstRank, linkSearch, referenceDate, targetBudget, busy, location, onLocationChange }: MapViewProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [selectionNonce, setSelectionNonce] = useState(0);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const locateButton = useRef<HTMLButtonElement>(null);
   const supported = canLocate();
@@ -84,22 +86,26 @@ export function MapView({ listings, firstRank, linkSearch, busy, location, onLoc
     locateButton.current?.focus();
   }
 
-  // Counted as well as kept, so a click on the row already selected still brings its home back into view.
-  function selectFromPanel(key: string) {
-    setSelectedKey(key);
-    setSelectionNonce((count) => count + 1);
+  function toggle(key: string) {
+    setSelectedKey((current) => (current === key ? null : key));
   }
 
-  function selectFromMap(key: string) {
-    setSelectedKey(key);
+  // After the mini view has rendered, so the row's opened height is what gets scrolled to. A row taller than the panel
+  // aligns its top instead, so the header and photo show first.
+  useEffect(() => {
+    if (selectedKey === null) return;
+    const row = rows.current.get(selectedKey);
+    if (!row) return;
+    const panel = row.closest<HTMLElement>(".map-view__panel");
     const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    rows.current.get(key)?.scrollIntoView?.({ block: "nearest", behavior: calm ? "auto" : "smooth" });
-  }
+    const tall = panel !== null && row.offsetHeight > panel.clientHeight;
+    row.scrollIntoView?.({ block: tall ? "start" : "nearest", behavior: calm ? "auto" : "smooth" });
+  }, [selectedKey]);
 
   return (
     <div className="map-view">
       <div className="map-view__map">
-        <HomesMap homes={homes} selectedKey={selectedKey} selectionNonce={selectionNonce} onSelect={selectFromMap} you={you} distances={distances} linkSearch={linkSearch} />
+        <HomesMap homes={homes} selectedKey={selectedKey} onSelect={setSelectedKey} you={you} distances={distances} linkSearch={linkSearch} />
       </div>
       <div className="map-view__panel">
         <div className="map-locate">
@@ -132,8 +138,10 @@ export function MapView({ listings, firstRank, linkSearch, busy, location, onLoc
                 rank={rank}
                 distance={distances?.get(listing.key) ?? null}
                 selected={listing.key === selectedKey}
+                referenceDate={referenceDate}
+                targetBudget={targetBudget}
                 linkSearch={linkSearch}
-                onSelect={() => selectFromPanel(listing.key)}
+                onToggle={() => toggle(listing.key)}
               />
             </li>
           ))}

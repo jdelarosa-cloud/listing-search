@@ -9,12 +9,11 @@ import type { ListingDetailResponse, ListingResult, SearchResponse } from "./api
 import type { HomesMapProps } from "./components/HomesMap";
 
 // Leaflet needs a layout engine jsdom does not have. This stand-in plots each home as a "Marker: {address}" button
-// (pressed when selected; clicking it selects, as clicking a marker does), the user as a [data-you] element and the
-// selection nonce as data-selection-nonce, so the App tests can drive selection, the panel, location and distances
+// (pressed when selected; clicking it selects, as clicking a marker does), the user as a [data-you] element, so the App tests can drive selection, the panel, location and distances
 // without a map.
 vi.mock("./components/HomesMap", () => ({
-  HomesMap: ({ homes, selectedKey, selectionNonce, onSelect, you, distances }: HomesMapProps) => (
-    <div data-testid="homes-map" data-selection-nonce={selectionNonce}>
+  HomesMap: ({ homes, selectedKey, onSelect, you, distances }: HomesMapProps) => (
+    <div data-testid="homes-map">
       {homes.map(({ listing, rank }) => (
         <button
           key={listing.key}
@@ -1385,7 +1384,7 @@ describe("App map view", () => {
     expect(markers().every((marker) => marker.dataset.distance === undefined)).toBe(true);
   });
 
-  it("selects from either side: a row marks itself and its marker; a marker marks its row and scrolls it into view", async () => {
+  it("selects from either side: a row marks itself and its marker; either way the opened row scrolls into view", async () => {
     const user = userEvent.setup();
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
@@ -1400,7 +1399,9 @@ describe("App map view", () => {
       expect(within(homesList()).getAllByRole("button", { current: true })).toEqual([rowButton("123 Main Street, Unit 4B")]);
       expect(mapRows()[2].firstElementChild).toHaveClass("map-row--selected");
       expect(screen.getByRole("button", { name: "Marker: 123 Main Street, Unit 4B" })).toHaveAttribute("aria-pressed", "true");
-      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(mapRows()[2]);
+      scrollIntoView.mockClear();
 
       await user.click(screen.getByRole("button", { name: "Marker: 456 Oak Ave" }));
       expect(within(homesList()).getAllByRole("button", { current: true })).toEqual([rowButton("456 Oak Ave")]);
@@ -1414,20 +1415,94 @@ describe("App map view", () => {
     }
   });
 
-  it("asks the map to show the selected home again when its row is clicked again", async () => {
+  it("opens the clicked row into its mini view, one at a time, with the facts, reason, status, date, description and a link carrying the search", async () => {
     const user = userEvent.setup();
     mapFetch();
     renderInView(MAP_PATH);
     await waitFor(() => expect(markers()).toHaveLength(4));
-    const nonce = () => Number(screen.getByTestId("homes-map").dataset.selectionNonce);
+    expect(rowButton("456 Oak Ave")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: /^Details for / })).toBeNull();
+
+    await user.click(rowButton("456 Oak Ave"));
+
+    expect(rowButton("456 Oak Ave")).toHaveAttribute("aria-expanded", "true");
+    expect(rowButton("456 Oak Avenue")).toHaveAttribute("aria-expanded", "false");
+    const details = screen.getByRole("region", { name: "Details for 456 Oak Ave" });
+    expect(rowButton("456 Oak Ave")).toHaveAttribute("aria-controls", details.id);
+    expect(within(details).getByText("3 bd · 2 ba · 1,450 sq ft · $362/sq ft")).toBeInTheDocument();
+    expect(details.querySelector(".map-details__reason")).toHaveTextContent(/\S/);
+    expect(within(details).getByText("Status").nextElementSibling).toHaveTextContent("Active");
+    expect(within(details).getByText("Listed").nextElementSibling).toHaveTextContent("Aug 29, 2026");
+    expect(within(details).getByText("Bright condo")).toBeInTheDocument();
+    expect(within(details).queryByText("From you")).toBeNull();
+    expect(within(details).getByRole("link", { name: /^Open home →/ })).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=map");
+    // One link per home on screen: the open row's small link gives way to the pill.
+    expect(screen.getAllByRole("link", { name: /^Open home → 456 Oak Ave/ })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "Open home → 456 Oak Ave" })).toHaveLength(1);
 
     await user.click(rowButton("456 Oak Avenue"));
-    const first = nonce();
+    expect(rowButton("456 Oak Ave")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByRole("region", { name: /^Details for / })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Details for 456 Oak Avenue" })).toBeInTheDocument();
+  });
+
+  it("opens a home's row when its marker is clicked", async () => {
+    const user = userEvent.setup();
+    mapFetch();
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+
+    await user.click(screen.getByRole("button", { name: "Marker: 456 Oak Avenue" }));
+
+    expect(rowButton("456 Oak Avenue")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "Details for 456 Oak Avenue" })).toBeInTheDocument();
+  });
+
+  it("a second click on the open row closes it and clears the selection on the map", async () => {
+    const user = userEvent.setup();
+    mapFetch();
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+
+    await user.click(rowButton("456 Oak Avenue"));
     await user.click(rowButton("456 Oak Avenue"));
 
-    // The key is the same, so only the nonce tells the map to pan back and reopen the popup.
-    expect(nonce()).toBe(first + 1);
-    expect(within(homesList()).getAllByRole("button", { current: true })).toEqual([rowButton("456 Oak Avenue")]);
+    expect(rowButton("456 Oak Avenue")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: /^Details for / })).toBeNull();
+    expect(within(homesList()).queryAllByRole("button", { current: true })).toHaveLength(0);
+    expect(markers().filter((marker) => marker.getAttribute("aria-pressed") === "true")).toHaveLength(0);
+  });
+
+  it("Escape inside the open row closes it and puts focus on its header", async () => {
+    const user = userEvent.setup();
+    mapFetch();
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+
+    await user.click(rowButton("456 Oak Avenue"));
+    const link = within(screen.getByRole("region", { name: "Details for 456 Oak Avenue" })).getByRole("link", { name: /^Open home →/ });
+    link.focus();
+    await user.keyboard("{Escape}");
+
+    expect(rowButton("456 Oak Avenue")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: /^Details for / })).toBeNull();
+    expect(rowButton("456 Oak Avenue")).toHaveFocus();
+    expect(markers().filter((marker) => marker.getAttribute("aria-pressed") === "true")).toHaveLength(0);
+  });
+
+  it("shows how far the open home is from you once located, and not before", async () => {
+    const user = userEvent.setup();
+    stubGeolocation(located);
+    mapFetch();
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+
+    await user.click(rowButton("456 Oak Ave"));
+    expect(within(screen.getByRole("region", { name: "Details for 456 Oak Ave" })).queryByText("From you")).toBeNull();
+
+    await user.click(locateButton());
+    const details = screen.getByRole("region", { name: "Details for 456 Oak Ave" });
+    expect(within(details).getByText("From you").nextElementSibling).toHaveTextContent("2.1 mi");
   });
 
   it("under prefers-reduced-motion, a marker's row scrolls into view instantly", async () => {
@@ -2096,6 +2171,7 @@ describe("App map through errors, stale responses and empty results", () => {
     await waitFor(() => expect(markerAddresses()).toEqual(["1 Reston Pkwy"]));
     expect(homesList()).not.toHaveClass("map-view__list--busy");
     expect(within(homesList()).queryAllByRole("button", { current: true })).toHaveLength(0);
+    expect(screen.queryByRole("region", { name: /^Details for / })).toBeNull();
     expect(markers()[0]).toHaveAttribute("aria-pressed", "false");
   });
 
