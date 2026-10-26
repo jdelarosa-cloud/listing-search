@@ -3151,6 +3151,23 @@ describe("App money shorthand and friendly errors", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("searches for 60000 after typing 60 and tapping the k button", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
+    const budget = screen.getByLabelText("Target budget (USD)");
+    await user.type(budget, "60");
+    await user.click(screen.getByRole("button", { name: "Thousands (k)" }));
+    expect(budget).toHaveValue("60k");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=60000"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=60000&pageSize=12&page=1");
+  });
+
   it("searches for 60000 from a link with targetBudget=60k", async () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);

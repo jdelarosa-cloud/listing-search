@@ -184,8 +184,66 @@ select:focus-visible,
 
 /* A blank and its × never part across a line break. */
 .blank {
+  position: relative;
   display: inline-block;
   white-space: nowrap;
+}
+
+/* The "$" drawn before the typed digits while a money blank is focused. */
+.blank__prefix {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: inherit;
+  font-style: italic;
+  line-height: inherit;
+  color: var(--cobalt-ink);
+  pointer-events: none;
+}
+
+/* The k / m tray under a focused money blank. Absolute, so the sentence does not reflow. */
+.blank__tray {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.375rem;
+  padding: 0.25rem;
+  font-style: normal;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+}
+
+/* Set at show time when a left-aligned tray would run past the viewport's right edge. */
+.blank__tray--right {
+  right: 0;
+  left: auto;
+}
+
+.blank__suffix {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.blank__suffix[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.blank__suffix:disabled {
+  color: var(--ink-muted);
+  cursor: default;
 }
 
 .blank__field {

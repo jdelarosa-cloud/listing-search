@@ -1,4 +1,5 @@
-import type { FormEvent, ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { FocusEvent, FormEvent, ReactNode } from "react";
 
 import type { SearchFormValues } from "../api/types";
 import { formatMoneyText } from "../format";
@@ -21,19 +22,92 @@ interface BlankSpec {
   name: FilterField;
   label: string;
   placeholder: string;
-  inputMode: "numeric" | "text";
+  inputMode: "numeric" | "decimal" | "text";
   money?: boolean;
 }
 
-// Money blanks use the text keyboard: a phone's decimal keypad has no k, m, $ or comma for "60k".
+// Money blanks open the number pad (decimal). It has no "$", "k" or "m", so the blank draws a "$"
+// while focused and a tray of k / m buttons (MoneySuffixTray) sets the suffix instead.
 const BLANKS: Record<FilterField, BlankSpec> = {
   city: { name: "city", label: "City", placeholder: "anywhere", inputMode: "text" },
-  targetBudget: { name: "targetBudget", label: "Target budget (USD)", placeholder: "any budget", inputMode: "text", money: true },
+  targetBudget: { name: "targetBudget", label: "Target budget (USD)", placeholder: "any budget", inputMode: "decimal", money: true },
   minBedrooms: { name: "minBedrooms", label: "Min bedrooms", placeholder: "any", inputMode: "numeric" },
-  minPrice: { name: "minPrice", label: "Min price (USD)", placeholder: "no minimum", inputMode: "text", money: true },
-  maxPrice: { name: "maxPrice", label: "Max price (USD)", placeholder: "no maximum", inputMode: "text", money: true },
+  minPrice: { name: "minPrice", label: "Min price (USD)", placeholder: "no minimum", inputMode: "decimal", money: true },
+  maxPrice: { name: "maxPrice", label: "Max price (USD)", placeholder: "no maximum", inputMode: "decimal", money: true },
   keyword: { name: "keyword", label: "Keyword in description", placeholder: "anything", inputMode: "text" },
 };
+
+export type MoneySuffix = "k" | "m";
+
+const MONEY_TEXT = /^(\s*\$?\s*[\d,]*\.?\d*)\s*([kKmM]?)\s*$/;
+
+/** The k / m suffix currently typed after the number, or null (also null for text that is no number). */
+export function moneySuffixOf(value: string): MoneySuffix | null {
+  const match = MONEY_TEXT.exec(value);
+  if (!match || !/\d/.test(match[1])) return null;
+  return match[2] === "" ? null : (match[2].toLowerCase() as MoneySuffix);
+}
+
+/**
+ * Sets, switches or removes the k / m suffix of typed money text: "60" + k is
+ * "60k", "60k" + m is "60m", "60k" + k is "60". A typed "$" is kept. Text with
+ * no digits, or that is not a plain number, is returned unchanged.
+ */
+export function withMoneySuffix(value: string, suffix: MoneySuffix): string {
+  const match = MONEY_TEXT.exec(value);
+  if (!match || !/\d/.test(match[1])) return value;
+  return match[1].trimEnd() + (moneySuffixOf(value) === suffix ? "" : suffix);
+}
+
+const TRAY_EDGE_PX = 8;
+
+interface MoneySuffixTrayProps {
+  value: string;
+  onPick: (value: string) => void;
+}
+
+/**
+ * The k / m buttons under a focused money blank. Pressing them must not move
+ * focus off the input, or the phone's number pad would close.
+ */
+function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
+  const tray = useRef<HTMLSpanElement>(null);
+  const [alignRight, setAlignRight] = useState(false);
+  const current = moneySuffixOf(value);
+  const hasDigits = /\d/.test(value);
+
+  // Measured when the tray appears: left-aligned unless that would run past the right edge of the viewport.
+  useLayoutEffect(() => {
+    const element = tray.current;
+    if (!element) return;
+    const blankLeft = element.parentElement?.getBoundingClientRect().left ?? 0;
+    setAlignRight(blankLeft + element.getBoundingClientRect().width > document.documentElement.clientWidth - TRAY_EDGE_PX);
+  }, []);
+
+  const buttons: { suffix: MoneySuffix; name: string }[] = [
+    { suffix: "k", name: "Thousands (k)" },
+    { suffix: "m", name: "Millions (m)" },
+  ];
+  return (
+    <span className={alignRight ? "blank__tray blank__tray--right" : "blank__tray"} ref={tray}>
+      {buttons.map(({ suffix, name }) => (
+        <button
+          key={suffix}
+          type="button"
+          className="blank__suffix"
+          aria-label={name}
+          aria-pressed={current === suffix}
+          disabled={!hasDigits}
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onPick(withMoneySuffix(value, suffix))}
+        >
+          {suffix}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 /** The search, written as a sentence whose blanks are the filters. */
 export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, onReset, onClear }: SearchSentenceProps) {
@@ -42,13 +116,26 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
     onSubmit();
   }
 
+  const [trayFor, setTrayFor] = useState<FilterField | null>(null);
+
   function blank(name: FilterField): ReactNode {
     const spec = BLANKS[name];
     const value = values[name];
     const invalid = errors[name] !== undefined;
     const filled = value.trim() !== "";
     return (
-      <span className="blank" data-invalid={invalid ? "true" : undefined}>
+      <span
+        className="blank"
+        data-invalid={invalid ? "true" : undefined}
+        onFocus={spec.money ? () => setTrayFor(name) : undefined}
+        onBlur={
+          spec.money
+            ? (event: FocusEvent<HTMLElement>) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setTrayFor((open) => (open === name ? null : open));
+              }
+            : undefined
+        }
+      >
         <AutoSizeInput
           id={name}
           name={name}
@@ -61,8 +148,10 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
           value={value}
           placeholder={spec.placeholder}
           display={spec.money ? formatMoneyText(value) : undefined}
+          prefix={spec.money ? "$" : undefined}
           onChange={(event) => onChange({ ...values, [name]: event.target.value })}
         />
+        {spec.money && trayFor === name && <MoneySuffixTray value={value} onPick={(next) => onChange({ ...values, [name]: next })} />}
         {filled && (
           <button
             type="button"

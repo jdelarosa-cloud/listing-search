@@ -28,6 +28,13 @@ interface AutoSizeInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
    * the API and assistive technology see never changes.
    */
   display?: string;
+  /**
+   * A static sign ("$") drawn before the typed text while the input is focused.
+   * It is not part of the value, is hidden from assistive technology, and is
+   * skipped when the typed text already starts with it. While focused and empty
+   * it replaces the placeholder, so the blank reads "$|".
+   */
+  prefix?: string;
 }
 
 /**
@@ -57,14 +64,19 @@ function availableWidth(mirror: HTMLElement): number | null {
  * not used because Firefox and Safari lack it. The CSS min-width / max-width
  * on `.blank__input` bound the result.
  */
-export function AutoSizeInput({ value, placeholder, display, style, onFocus, onBlur, ...rest }: AutoSizeInputProps) {
+export function AutoSizeInput({ value, placeholder, display, prefix, style, onFocus, onBlur, ...rest }: AutoSizeInputProps) {
   const mirror = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   const displayMirror = useRef<HTMLSpanElement>(null);
   const [focused, setFocused] = useState(false);
   const shownDisplay = value !== "" && display !== undefined && display !== value ? display : null;
   const overlay = focused ? null : shownDisplay;
-  const text = value === "" ? placeholder : value;
+  const drawnPrefix = focused && prefix && !value.startsWith(prefix) ? prefix : "";
+  const hidePlaceholder = focused && !!prefix && value === "";
+  // The placeholder stays in the measured text even while hidden, so focusing an empty blank never resizes it.
+  const text = value === "" ? placeholder : drawnPrefix + value;
+  const prefixRef = useRef<HTMLSpanElement>(null);
+  const [prefixWidth, setPrefixWidth] = useState(0);
 
   useLayoutEffect(() => {
     const element = mirror.current;
@@ -74,6 +86,7 @@ export function AutoSizeInput({ value, placeholder, display, style, onFocus, onB
       // wins in both states, so focusing or blurring never moves the ×.
       const measured = Math.max(element.getBoundingClientRect().width, displayMirror.current?.getBoundingClientRect().width ?? 0);
       setWidth(clampBlankWidth(measured, availableWidth(element)));
+      setPrefixWidth(prefixRef.current?.getBoundingClientRect().width ?? 0);
     };
     measure();
     // Web fonts arrive after first paint and change every glyph width; a media
@@ -92,7 +105,7 @@ export function AutoSizeInput({ value, placeholder, display, style, onFocus, onB
       cancelled = true;
       observer?.disconnect();
     };
-  }, [text, shownDisplay]);
+  }, [text, shownDisplay, drawnPrefix]);
 
   return (
     <span className={overlay === null ? "blank__field" : "blank__field blank__field--display"}>
@@ -109,12 +122,17 @@ export function AutoSizeInput({ value, placeholder, display, style, onFocus, onB
           {overlay}
         </span>
       )}
+      {drawnPrefix !== "" && (
+        <span className="blank__prefix" ref={prefixRef} aria-hidden="true">
+          {drawnPrefix}
+        </span>
+      )}
       <input
         {...rest}
         className="blank__input"
         value={value}
-        placeholder={placeholder}
-        style={width === null ? style : { ...style, width: `${width}px` }}
+        placeholder={hidePlaceholder ? "" : placeholder}
+        style={{ ...style, ...(width === null ? null : { width: `${width}px` }), ...(drawnPrefix === "" ? null : { paddingLeft: `${prefixWidth}px` }) }}
         onFocus={(event: FocusEvent<HTMLInputElement>) => {
           setFocused(true);
           onFocus?.(event);

@@ -175,4 +175,47 @@ describe("clampBlankWidth", () => {
   ])("clamps a %d px text with %s px available to %d", (text, available, expected) => {
     expect(clampBlankWidth(text, available)).toBe(expected);
   });
+
+  describe("prefix", () => {
+    function Prefixed({ initial = "" }: { initial?: string }) {
+      const [value, setValue] = useState(initial);
+      return <AutoSizeInput aria-label="Budget" value={value} placeholder="any budget" prefix="$" onChange={(event) => setValue(event.target.value)} />;
+    }
+
+    it("is drawn only while focused, hidden from assistive technology, and is not part of the value", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<Prefixed initial="60" />);
+      const input = screen.getByLabelText("Budget");
+      expect(container.querySelector(".blank__prefix")).toBeNull();
+
+      await user.click(input);
+      const prefix = container.querySelector(".blank__prefix")!;
+      expect(prefix).toHaveTextContent("$");
+      expect(prefix).toHaveAttribute("aria-hidden", "true");
+      expect(input).toHaveValue("60");
+
+      await user.tab();
+      expect(container.querySelector(".blank__prefix")).toBeNull();
+    });
+
+    it("is not drawn twice when the typed text starts with it", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<Prefixed initial="$60" />);
+      await user.click(screen.getByLabelText("Budget"));
+      expect(container.querySelector(".blank__prefix")).toBeNull();
+    });
+
+    it("hides the placeholder while focused and empty, and brings it back on blur", async () => {
+      const user = userEvent.setup();
+      render(<Prefixed />);
+      const input = screen.getByLabelText("Budget");
+      expect(input).toHaveAttribute("placeholder", "any budget");
+
+      await user.click(input);
+      expect(input).toHaveAttribute("placeholder", "");
+
+      await user.tab();
+      expect(input).toHaveAttribute("placeholder", "any budget");
+    });
+  });
 });
