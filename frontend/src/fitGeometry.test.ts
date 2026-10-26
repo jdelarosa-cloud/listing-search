@@ -6,9 +6,6 @@ import {
   contourApexDays,
   CONTOUR_SLOPE,
   fitAt,
-  NUDGE_DISTANCE,
-  NUDGE_LIMIT,
-  nudgeOverlaps,
   placeByBudget,
 } from "./fitGeometry";
 import { daysBetween } from "./format";
@@ -83,53 +80,5 @@ describe("fit zones", () => {
         if (point.y < 1 || level === 0.8) expect(fitAt(point.x - 0.5, point.y * 180)).toBeCloseTo(level, 9);
       }
     }
-  });
-});
-
-describe("overlap nudging", () => {
-  const near = [
-    { key: "MLS_B:B8", x: 0.552, y: 0.3 },
-    { key: "MLS_A:A2", x: 0.55, y: 0.2833 },
-  ];
-
-  function gap(nudges: ReturnType<typeof nudgeOverlaps>, width: number, height: number) {
-    const [b, a] = near.map((home) => {
-      const offset = nudges.get(home.key)!;
-      return { x: home.x * width + offset.dx, y: home.y * height + offset.dy };
-    });
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  }
-
-  it("pushes homes closer than 16 px apart, and leaves distant ones alone", () => {
-    const nudges = nudgeOverlaps([...near, { key: "MLS_A:A1", x: 0.2, y: 0.5 }], 600, 400);
-    expect(gap(nudges, 600, 400)).toBeGreaterThanOrEqual(NUDGE_DISTANCE - 1e-6);
-    expect(nudges.get("MLS_A:A1")).toEqual({ dx: 0, dy: 0 });
-  });
-
-  it("gives the same answer whatever order the homes arrive in", () => {
-    const forward = nudgeOverlaps(near, 600, 400);
-    const backward = nudgeOverlaps([...near].reverse(), 600, 400);
-    expect([...forward.entries()].sort()).toEqual([...backward.entries()].sort());
-  });
-
-  it("never moves a home more than 12 px, even in a pile of identical positions", () => {
-    const pile = Array.from({ length: 6 }, (_, index) => ({ key: `MLS_A:${index}`, x: 0.5, y: 0.5 }));
-    for (const offset of nudgeOverlaps(pile, 600, 400).values()) {
-      expect(Math.hypot(offset.dx, offset.dy)).toBeLessThanOrEqual(NUDGE_LIMIT + 1e-9);
-    }
-  });
-
-  it("separates exact twins along x", () => {
-    const twins = nudgeOverlaps(
-      [
-        { key: "a", x: 0.5, y: 0.5 },
-        { key: "b", x: 0.5, y: 0.5 },
-      ],
-      600,
-      400,
-    );
-    expect(twins.get("a")!.dx).toBeLessThan(0);
-    expect(twins.get("b")!.dx).toBeGreaterThan(0);
-    expect(twins.get("a")!.dy).toBe(0);
   });
 });

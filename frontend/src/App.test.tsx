@@ -9,11 +9,12 @@ import type { ListingDetailResponse, ListingResult, SearchResponse } from "./api
 import type { HomesMapProps } from "./components/HomesMap";
 
 // Leaflet needs a layout engine jsdom does not have. This stand-in plots each home as a "Marker: {address}" button
-// (pressed when selected; clicking it selects, as clicking a marker does) and the user as a [data-you] element, so
-// the App tests can drive selection, the panel, location and distances without a map.
+// (pressed when selected; clicking it selects, as clicking a marker does), the user as a [data-you] element and the
+// selection nonce as data-selection-nonce, so the App tests can drive selection, the panel, location and distances
+// without a map.
 vi.mock("./components/HomesMap", () => ({
-  HomesMap: ({ homes, selectedKey, onSelect, you, distances }: HomesMapProps) => (
-    <div data-testid="homes-map">
+  HomesMap: ({ homes, selectedKey, selectionNonce, onSelect, you, distances }: HomesMapProps) => (
+    <div data-testid="homes-map" data-selection-nonce={selectionNonce}>
       {homes.map(({ listing, rank }) => (
         <button
           key={listing.key}
@@ -1413,6 +1414,22 @@ describe("App map view", () => {
     }
   });
 
+  it("asks the map to show the selected home again when its row is clicked again", async () => {
+    const user = userEvent.setup();
+    mapFetch();
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    const nonce = () => Number(screen.getByTestId("homes-map").dataset.selectionNonce);
+
+    await user.click(rowButton("456 Oak Avenue"));
+    const first = nonce();
+    await user.click(rowButton("456 Oak Avenue"));
+
+    // The key is the same, so only the nonce tells the map to pan back and reopen the popup.
+    expect(nonce()).toBe(first + 1);
+    expect(within(homesList()).getAllByRole("button", { current: true })).toEqual([rowButton("456 Oak Avenue")]);
+  });
+
   it("under prefers-reduced-motion, a marker's row scrolls into view instantly", async () => {
     const user = userEvent.setup();
     const scrollIntoView = vi.fn();
@@ -1500,6 +1517,7 @@ describe("App map view", () => {
 });
 
 const YOU = { latitude: 38.7516, longitude: -77.2085 };
+const FAR = { latitude: 39.2904, longitude: -76.6122 };
 const NEAREST_FIRST = ["123 Main St, Apt 4B", "123 Main Street, Unit 4B", "456 Oak Ave", "456 Oak Avenue"];
 
 type GetCurrentPosition = (success: PositionCallback, failure?: PositionErrorCallback | null, options?: PositionOptions) => void;
@@ -1511,8 +1529,20 @@ function stubGeolocation(answer: GetCurrentPosition) {
   return getCurrentPosition;
 }
 
-const located: GetCurrentPosition = (success) =>
-  success({ coords: { ...YOU, accuracy: 1200, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() } as unknown as GeolocationPosition);
+function positionAt(coords: { latitude: number; longitude: number }): GeolocationPosition {
+  return { coords: { ...coords, accuracy: 1200, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() } as unknown as GeolocationPosition;
+}
+
+const located: GetCurrentPosition = (success) => success(positionAt(YOU));
+
+/** A geolocation API that holds every request until the test answers it: `pending[n]` holds the n-th request's callbacks. */
+function stubDeferredGeolocation() {
+  const pending: Array<{ success: PositionCallback; failure?: PositionErrorCallback | null }> = [];
+  const getCurrentPosition = stubGeolocation((success, failure) => {
+    pending.push({ success, failure });
+  });
+  return { getCurrentPosition, pending };
+}
 
 function locateButton(): HTMLElement {
   return screen.getByRole("button", { name: "Use my location" });
@@ -1527,6 +1557,8 @@ describe("App map location", () => {
   afterEach(() => {
     Reflect.deleteProperty(navigator, "geolocation");
     Reflect.deleteProperty(window, "isSecureContext");
+    // The Storage and console spies, restored even when a test fails before its end.
+    vi.restoreAllMocks();
   });
 
   it("asks the browser only when Use my location is clicked, for a coarse fix up to a minute old within 10 seconds", async () => {
@@ -1545,8 +1577,102 @@ describe("App map location", () => {
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
     expect(getCurrentPosition.mock.calls[0][2]).toEqual({ enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
     expect(locationStatus()).toHaveTextContent("Finding you…");
-    expect(locateButton()).toBeDisabled();
     expect(document.querySelector("[data-you]")).toBeNull();
+  });
+
+  it("when the browser never answers, keeps Finding you… with the button enabled; another click asks again, and only the latest click's answer counts, none after Forget", async () => {
+    const user = userEvent.setup();
+    const { getCurrentPosition, pending } = stubDeferredGeolocation();
+    mapFetch();
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(locateButton());
+    expect(locationStatus()).toHaveTextContent("Finding you…");
+    expect(locateButton()).toBeEnabled();
+
+    await user.click(locateButton());
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(locationStatus()).toHaveTextContent("Finding you…");
+
+    // The first click's answer comes late, from somewhere else: the second click superseded it.
+    act(() => pending[0].success(positionAt(FAR)));
+    expect(locationStatus()).toHaveTextContent("Finding you…");
+    expect(document.querySelector("[data-you]")).toBeNull();
+
+    act(() => pending[1].success(positionAt(YOU)));
+    expect(locationStatus()).toHaveTextContent("Distances from your location");
+    expect(document.querySelector("[data-you]")).toHaveAttribute("data-you", "38.7516,-77.2085");
+
+    // After Forget nothing brings a status or the position back: not the first click's failure, later still, nor the
+    // second click's callback firing again.
+    await user.click(screen.getByRole("button", { name: "Forget" }));
+    act(() => {
+      pending[0].failure?.({ code: 1, message: "" } as unknown as GeolocationPositionError);
+      pending[1].success(positionAt(YOU));
+    });
+    expect(locationStatus()).toBeEmptyDOMElement();
+    expect(document.querySelector("[data-you]")).toBeNull();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+  });
+
+  it("drops an answer that arrives after the search page was left: back on it, no You dot, an idle control and the rows by fit", async () => {
+    const errors = vi.spyOn(console, "error");
+    const user = userEvent.setup();
+    const { getCurrentPosition, pending } = stubDeferredGeolocation();
+    mapFetch();
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(locateButton());
+    expect(locationStatus()).toHaveTextContent("Finding you…");
+    await user.click(screen.getByRole("link", { name: "Open home → 456 Oak Ave" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    // The answer arrives while the listing's page is on screen.
+    act(() => pending[0].success(positionAt(YOU)));
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await settled();
+
+    expect(document.querySelector("[data-you]")).toBeNull();
+    expect(locationStatus()).toBeEmptyDOMElement();
+    expect(locateButton()).toBeEnabled();
+    expect(screen.getByRole("heading", { level: 3, name: "By fit" })).toBeInTheDocument();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+
+    // Asked again on the new page, the old page's callback firing again cannot complete the new request.
+    await user.click(locateButton());
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    act(() => pending[0].success(positionAt(YOU)));
+    expect(locationStatus()).toHaveTextContent("Finding you…");
+    expect(document.querySelector("[data-you]")).toBeNull();
+    act(() => pending[1].success(positionAt(YOU)));
+    expect(locationStatus()).toHaveTextContent("Distances from your location");
+    expect(rowAddresses()).toEqual(NEAREST_FIRST);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("keeps the selected home through the nearest-first reorder and Forget, in the panel and on the map", async () => {
+    const user = userEvent.setup();
+    stubGeolocation(located);
+    mapFetch();
+    const current = () => within(homesList()).getAllByRole("button", { current: true });
+    const pressed = () => markers().filter((marker) => marker.getAttribute("aria-pressed") === "true");
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(rowButton("456 Oak Avenue"));
+    expect(current()).toEqual([rowButton("456 Oak Avenue")]);
+
+    await user.click(locateButton());
+    expect(rowAddresses()).toEqual(NEAREST_FIRST);
+    expect(current()).toEqual([rowButton("456 Oak Avenue")]);
+    expect(pressed()).toEqual([screen.getByRole("button", { name: "Marker: 456 Oak Avenue" })]);
+
+    await user.click(screen.getByRole("button", { name: "Forget" }));
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+    expect(current()).toEqual([rowButton("456 Oak Avenue")]);
+    expect(pressed()).toEqual([screen.getByRole("button", { name: "Marker: 456 Oak Avenue" })]);
   });
 
   it("once located: the You dot, a distance on every row and for every marker, rows nearest first; Forget undoes all of it", async () => {
@@ -1691,14 +1817,14 @@ describe("App map location", () => {
     const requests = fetchMock.mock.calls.map(([url, init]) => `${String(url)} ${JSON.stringify(init ?? {})}`);
     expect(requests.length).toBeGreaterThanOrEqual(5);
     expect(entries.length).toBeGreaterThanOrEqual(5);
-    for (const text of [...requests, ...entries]) {
-      expect(text).not.toContain("38.7516");
-      expect(text).not.toContain("77.2085");
+    const stored = [localStorage, sessionStorage].map((storage) => JSON.stringify(Object.entries(storage)));
+    // Not even cut short: 38.75 and 77.20 are prefixes of every longer form, and 77.21 is the longitude rounded.
+    for (const text of [...requests, ...entries, JSON.stringify(window.history.state), ...stored, document.cookie]) {
+      for (const fragment of ["38.75", "77.20", "77.21"]) expect(text).not.toContain(fragment);
     }
     expect(setItem).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
-    setItem.mockRestore();
   });
 });
 

@@ -17,6 +17,11 @@ export interface HomesMapProps {
   /** In fit order. */
   homes: RankedHome[];
   selectedKey: string | null;
+  /**
+   * Changes on every pick from the panel, so picking the home already selected still pans to it and reopens its
+   * popup (the user may have closed it or panned away); the key alone would not change.
+   */
+  selectionNonce?: number;
   onSelect: (key: string) => void;
   /** The user's position, only once they asked to be located. */
   you: Coordinates | null;
@@ -83,7 +88,7 @@ function popupContent({ listing }: RankedHome, distance: number | undefined, hre
  * imports Leaflet. Homes are circle markers and the user is a div icon: Leaflet's default marker icon points at
  * PNGs that Vite does not bundle.
  */
-export function HomesMap({ homes, selectedKey, onSelect, you, distances = null, linkSearch }: HomesMapProps) {
+export function HomesMap({ homes, selectedKey, selectionNonce = 0, onSelect, you, distances = null, linkSearch }: HomesMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef(new Map<string, L.CircleMarker>());
@@ -103,7 +108,9 @@ export function HomesMap({ homes, selectedKey, onSelect, you, distances = null, 
     let map: L.Map;
     try {
       map = L.map(container);
-      L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
+      // Only the origin goes with each tile request, whatever the browser's default. Not no-referrer: OSM's tile
+      // policy asks web apps to send a Referer.
+      L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION, referrerPolicy: "strict-origin-when-cross-origin" }).addTo(map);
     } catch {
       setFailed(true);
       return;
@@ -188,7 +195,7 @@ export function HomesMap({ homes, selectedKey, onSelect, you, distances = null, 
     if (!map || !marker) return;
     if (!map.getBounds().contains(marker.getLatLng())) map.panTo(marker.getLatLng());
     marker.openPopup();
-  }, [selectedKey]);
+  }, [selectedKey, selectionNonce]);
 
   if (failed) {
     return (

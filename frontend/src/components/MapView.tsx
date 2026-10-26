@@ -21,6 +21,12 @@ const MESSAGES: Record<YourLocation["status"], string> = {
   unavailable: "Your browser could not find your location.",
 };
 
+// The latest "Use my location" click. Some browsers never call back (a dismissed permission prompt: the timeout only
+// starts once access is granted), so the button stays enabled while locating and another click asks again; only the
+// latest click's answer counts, and none after Forget. Module-level so a click made after a switch to the List and
+// back still supersedes one made before it. A count, never a position.
+let latestRequest = 0;
+
 // Browsers only offer geolocation to secure pages. jsdom leaves isSecureContext undefined, so only false counts.
 function canLocate(): boolean {
   return typeof navigator.geolocation?.getCurrentPosition === "function" && window.isSecureContext !== false;
@@ -45,6 +51,7 @@ interface MapViewProps {
 /** The homes on a map beside a panel listing the same homes; on request, the user's position and the distance to each. */
 export function MapView({ listings, firstRank, linkSearch, busy, location, onLocationChange }: MapViewProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectionNonce, setSelectionNonce] = useState(0);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const locateButton = useRef<HTMLButtonElement>(null);
   const supported = canLocate();
@@ -58,18 +65,29 @@ export function MapView({ listings, firstRank, linkSearch, busy, location, onLoc
   const ordered = useMemo(() => (distances === null ? homes : [...homes].sort((a, b) => distances.get(a.listing.key)! - distances.get(b.listing.key)!)), [homes, distances]);
 
   function locate() {
+    const request = ++latestRequest;
+    const answer = (next: YourLocation) => {
+      if (request === latestRequest) onLocationChange(next);
+    };
     onLocationChange({ status: "locating" });
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => onLocationChange({ status: "located", position: { latitude: coords.latitude, longitude: coords.longitude } }),
-      (error) => onLocationChange({ status: error.code === PERMISSION_DENIED ? "denied" : "unavailable" }),
+      ({ coords }) => answer({ status: "located", position: { latitude: coords.latitude, longitude: coords.longitude } }),
+      (error) => answer({ status: error.code === PERMISSION_DENIED ? "denied" : "unavailable" }),
       POSITION_OPTIONS,
     );
   }
 
   function forget() {
+    latestRequest++;
     onLocationChange({ status: "idle" });
     // "Forget" goes away with the position; keep the keyboard where the control is.
     locateButton.current?.focus();
+  }
+
+  // Counted as well as kept, so a click on the row already selected still brings its home back into view.
+  function selectFromPanel(key: string) {
+    setSelectedKey(key);
+    setSelectionNonce((count) => count + 1);
   }
 
   function selectFromMap(key: string) {
@@ -81,11 +99,11 @@ export function MapView({ listings, firstRank, linkSearch, busy, location, onLoc
   return (
     <div className="map-view">
       <div className="map-view__map">
-        <HomesMap homes={homes} selectedKey={selectedKey} onSelect={selectFromMap} you={you} distances={distances} linkSearch={linkSearch} />
+        <HomesMap homes={homes} selectedKey={selectedKey} selectionNonce={selectionNonce} onSelect={selectFromMap} you={you} distances={distances} linkSearch={linkSearch} />
       </div>
       <div className="map-view__panel">
         <div className="map-locate">
-          <button ref={locateButton} type="button" className="button button--pill" disabled={!supported || location.status === "locating"} onClick={locate}>
+          <button ref={locateButton} type="button" className="button button--pill" disabled={!supported} onClick={locate}>
             Use my location
           </button>
           <p className="map-locate__status" role="status">
@@ -115,7 +133,7 @@ export function MapView({ listings, firstRank, linkSearch, busy, location, onLoc
                 distance={distances?.get(listing.key) ?? null}
                 selected={listing.key === selectedKey}
                 linkSearch={linkSearch}
-                onSelect={() => setSelectedKey(listing.key)}
+                onSelect={() => selectFromPanel(listing.key)}
               />
             </li>
           ))}

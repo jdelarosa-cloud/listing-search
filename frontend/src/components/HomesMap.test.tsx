@@ -20,6 +20,7 @@ const leaflet = vi.hoisted(() => {
   }
 
   class FakeCircle {
+    layer: unknown = null;
     tooltip: HTMLElement | null = null;
     popup: HTMLElement | null = null;
     handlers = new Map<string, () => void>();
@@ -43,7 +44,8 @@ const leaflet = vi.hoisted(() => {
       this.handlers.set(event, handler);
       return this;
     }
-    addTo() {
+    addTo(layer: unknown) {
+      this.layer = layer;
       return this;
     }
     getLatLng() {
@@ -167,16 +169,18 @@ beforeEach(() => {
 });
 
 describe("HomesMap", () => {
-  it("creates one map per mount on its focusable container, with OpenStreetMap tiles and their attribution, and removes it on unmount", () => {
+  it("creates one map per mount on its focusable container, with OpenStreetMap tiles, their attribution and an origin-only referrer, and removes it on unmount", () => {
     const { update, unmount } = renderMap();
 
     expect(L.map).toHaveBeenCalledTimes(1);
     expect(created.maps[0].container).toBe(screen.getByRole("region", { name: "Map of the homes" }));
     expect(L.tileLayer).toHaveBeenCalledTimes(1);
-    const [url, options] = L.tileLayer.mock.calls[0] as unknown as [string, { maxZoom: number; attribution: string }];
+    const [url, options] = L.tileLayer.mock.calls[0] as unknown as [string, { maxZoom: number; attribution: string; referrerPolicy: string }];
     expect(url).toBe("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
     expect(options.maxZoom).toBe(19);
     expect(options.attribution).toMatch(/^© <a href="https:\/\/www\.openstreetmap\.org\/copyright">OpenStreetMap<\/a> contributors$/);
+    // The origin, not no-referrer: OSM's tile policy asks web apps to send a Referer.
+    expect(options.referrerPolicy).toBe("strict-origin-when-cross-origin");
     expect(L.tileLayer.mock.results[0].value.addTo).toHaveBeenCalledWith(created.maps[0]);
 
     update({ selectedKey: "MLS_A:A3", you: YOU });
@@ -217,6 +221,37 @@ describe("HomesMap", () => {
     expect(created.circles.map((circle) => circle.tooltip?.textContent)).toEqual(["01 · 456 Oak Ave", "02 · 9 Elm Ct", "03 · 123 Main Street, Unit 4B"]);
     act(() => created.circles[2].handlers.get("click")!());
     expect(props.onSelect).toHaveBeenCalledWith("MLS_A:A4");
+  });
+
+  it("shows markup in a listing's address and city as text in its tooltip and popup, never as elements", () => {
+    const hostile = { ...listing("A9", "<img src=x onerror=alert(1)>", 38.75, -77.2, 500000, 0.8), city: "<b>Springfield</b>" };
+    renderMap({ homes: [{ listing: hostile, rank: 1 }] });
+    const { tooltip, popup } = created.circles[0];
+
+    expect(tooltip!.textContent).toBe("01 · <img src=x onerror=alert(1)>");
+    expect(popup!.querySelector(".home-popup__address")?.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(popup!.querySelector(".home-popup__place")?.textContent).toBe("<b>Springfield</b>, VA 22150");
+    for (const content of [tooltip!, popup!]) expect(content.querySelector("img, b")).toBeNull();
+  });
+
+  it("removes the old markers when the homes change, and the new ones select their own homes", () => {
+    const { props, update } = renderMap();
+    const [oldLayer] = L.layerGroup.mock.results.map((result) => result.value);
+    const oldCircles = [...created.circles];
+    expect(oldLayer.addTo).toHaveBeenCalledWith(created.maps[0]);
+    expect(oldCircles.every((circle) => circle.layer === oldLayer)).toBe(true);
+
+    update({ homes: [HOMES[2], { listing: listing("A5", "77 Birch Rd", 38.76, -77.2, 498000, 0.81), rank: 2 }] });
+
+    expect(oldLayer.remove).toHaveBeenCalledTimes(1);
+    const newLayer = L.layerGroup.mock.results[1].value;
+    expect(newLayer.addTo).toHaveBeenCalledWith(created.maps[0]);
+    expect(newLayer.remove).not.toHaveBeenCalled();
+    const newCircles = created.circles.slice(oldCircles.length);
+    expect(newCircles.map((circle) => circle.layer)).toEqual([newLayer, newLayer]);
+    expect(newCircles.map((circle) => circle.tooltip?.textContent)).toEqual(["03 · 123 Main Street, Unit 4B", "02 · 77 Birch Rd"]);
+    act(() => newCircles[1].handlers.get("click")!());
+    expect(props.onSelect).toHaveBeenLastCalledWith("MLS_A:A5");
   });
 
   it("fits the homes on first render and again only when the homes or the user change, never on a selection", () => {
@@ -308,6 +343,23 @@ describe("HomesMap", () => {
     update({ selectedKey: "MLS_A:A4" });
     expect(map.panTo).toHaveBeenCalledWith([38.74, -77.199]);
     expect(created.circles[2].openPopup).toHaveBeenCalledTimes(1);
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the selected home is picked again, pans back to it if it is out of view and reopens its popup, still without a refit", () => {
+    const { update } = renderMap({ selectedKey: "MLS_A:A4", selectionNonce: 1 });
+    const map = created.maps[0];
+    const marker = created.circles[2];
+    expect(marker.openPopup).toHaveBeenCalledTimes(1);
+
+    // Nothing new picked: a re-render alone leaves the popup and the view as the user left them.
+    update({});
+    expect(marker.openPopup).toHaveBeenCalledTimes(1);
+
+    map.inView = false;
+    update({ selectionNonce: 2 });
+    expect(map.panTo).toHaveBeenCalledWith([38.74, -77.199]);
+    expect(marker.openPopup).toHaveBeenCalledTimes(2);
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
   });
 

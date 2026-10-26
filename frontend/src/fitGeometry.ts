@@ -7,9 +7,6 @@ export const RECENCY_WEIGHT = 0.3;
 /** Fit levels drawn as contours. */
 export const FIT_CONTOURS = [0.8, 0.6, 0.4] as const;
 
-export const NUDGE_DISTANCE = 16;
-export const NUDGE_LIMIT = 12;
-
 /** Days of age that cost as much fit as one unit of |Δ| does: 840. */
 export const CONTOUR_SLOPE = BUDGET_WEIGHT / BUDGET_TOLERANCE / (RECENCY_WEIGHT / RECENCY_WINDOW_DAYS);
 
@@ -19,9 +16,9 @@ export interface Point {
   y: number;
 }
 
-export type EdgeSide = "left" | "right";
+type EdgeSide = "left" | "right";
 
-export interface Placement extends Point {
+interface Placement extends Point {
   /** Set when the home lies beyond the budget tolerance and is drawn on that edge. */
   offEdge: EdgeSide | null;
 }
@@ -39,7 +36,7 @@ export function yForDays(days: number): number {
   return clamp(days, 0, RECENCY_WINDOW_DAYS) / RECENCY_WINDOW_DAYS;
 }
 
-export function xForDelta(delta: number): number {
+function xForDelta(delta: number): number {
   return (clamp(delta, -BUDGET_TOLERANCE, BUDGET_TOLERANCE) + BUDGET_TOLERANCE) / (2 * BUDGET_TOLERANCE);
 }
 
@@ -79,68 +76,4 @@ export function contour(level: number): Point[] {
   const left = right.map((point) => ({ x: 1 - point.x, y: point.y })).reverse();
   const points = [...left, ...right];
   return points.filter((point, index) => index === 0 || point.x !== points[index - 1].x || point.y !== points[index - 1].y);
-}
-
-export interface NudgeInput {
-  key: string;
-  x: number;
-  y: number;
-}
-
-export interface Nudged {
-  dx: number;
-  dy: number;
-}
-
-/**
- * Pushes homes closer than NUDGE_DISTANCE px apart. `width` and `height` are the
- * plot's size in px. Deterministic: homes are visited sorted by key, each close
- * pair is separated along the line between them (along x for exact twins), and
- * each home's total shift is capped at NUDGE_LIMIT px.
- */
-export function nudgeOverlaps(homes: NudgeInput[], width: number, height: number): Map<string, Nudged> {
-  const sorted = [...homes].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const offsets = new Map<string, Nudged>(sorted.map((home) => [home.key, { dx: 0, dy: 0 }]));
-  const position = (home: NudgeInput) => {
-    const offset = offsets.get(home.key)!;
-    return { x: home.x * width + offset.dx, y: home.y * height + offset.dy };
-  };
-  const cap = (offset: Nudged) => {
-    const length = Math.hypot(offset.dx, offset.dy);
-    if (length > NUDGE_LIMIT) {
-      offset.dx = (offset.dx / length) * NUDGE_LIMIT;
-      offset.dy = (offset.dy / length) * NUDGE_LIMIT;
-    }
-  };
-
-  for (let pass = 0; pass < 8; pass++) {
-    let moved = false;
-    for (let i = 0; i < sorted.length; i++) {
-      for (let j = i + 1; j < sorted.length; j++) {
-        const a = position(sorted[i]);
-        const b = position(sorted[j]);
-        let vx = b.x - a.x;
-        let vy = b.y - a.y;
-        let distance = Math.hypot(vx, vy);
-        if (distance >= NUDGE_DISTANCE) continue;
-        if (distance < 1e-6) {
-          vx = 1;
-          vy = 0;
-          distance = 1;
-        }
-        const push = (NUDGE_DISTANCE - distance) / 2;
-        const first = offsets.get(sorted[i].key)!;
-        const second = offsets.get(sorted[j].key)!;
-        first.dx -= (vx / distance) * push;
-        first.dy -= (vy / distance) * push;
-        second.dx += (vx / distance) * push;
-        second.dy += (vy / distance) * push;
-        cap(first);
-        cap(second);
-        moved = true;
-      }
-    }
-    if (!moved) break;
-  }
-  return offsets;
 }
