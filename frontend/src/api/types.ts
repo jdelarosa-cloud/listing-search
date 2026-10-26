@@ -76,7 +76,8 @@ export interface FieldError {
   message: string;
 }
 
-export type PlaceKind = "city" | "zip" | "county" | "region" | "state" | "street";
+export const PLACE_KINDS = ["city", "zip", "county", "region", "state", "street"] as const;
+export type PlaceKind = (typeof PLACE_KINDS)[number];
 
 /** One entry of GET /api/places. `value` is the text the Location blank receives. */
 export interface PlaceSuggestion {

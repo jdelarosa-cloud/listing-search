@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.filtering import apply_filters
-from app.location import Gazetteer, LocationMatcher, split_places
+from app.location import Gazetteer, LocationMatcher, _split_on_separators, split_places
 from app.main import create_app
 from app.repository import DEFAULT_DATA_PATH, InvalidGazetteerError, load_gazetteer
 from app.validation import SearchQuery, SearchValidationError, parse_search_query
@@ -16,6 +18,17 @@ from app.validation import SearchQuery, SearchValidationError, parse_search_quer
 from .factories import make_listing
 
 GAZETTEER = load_gazetteer(DEFAULT_DATA_PATH.parent / "places.json")
+
+
+# The frontend's currentPlace test reads this same file: both stacks must split alike.
+SPLIT_CASES = json.loads(
+    (Path(__file__).resolve().parents[2] / "frontend" / "src" / "placeSplits.fixture.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("text, last_place", SPLIT_CASES)
+def test_the_last_piece_is_what_the_frontend_calls_the_current_place(text, last_place):
+    assert _split_on_separators(text)[-1].strip() == last_place
 
 
 def heads(text: str) -> list[tuple[str, str | None, bool]]:
@@ -35,7 +48,25 @@ def ids(sample_listings, text: str) -> set[str]:
         ("Reston; Vienna | Fairfax", [("reston", None, False), ("vienna", None, False), ("fairfax", None, False)]),
         ("Orlando", [("orlando", None, False)]),
         ("Oregon", [("oregon", None, False)]),
-        ("Reston,or,Vienna", [("reston", None, False), ("vienna", None, False)]),
+        ("Reston,or,Vienna", [("reston", "OR", False), ("vienna", None, False)]),
+        ("Reston, or Vienna", [("reston", None, False), ("vienna", None, False)]),
+        ("Reston or ", [("reston", None, False)]),
+        ("Reston or", [("reston", None, False)]),
+        ("Springfield, OR", [("springfield", "OR", False)]),
+        ("Springfield, or", [("springfield", "OR", False)]),
+        ("Springfield,OR", [("springfield", "OR", False)]),
+        ("Reston, OR, USA", [("reston", "OR", True)]),
+        ("Reston, OR; Vienna", [("reston", "OR", False), ("vienna", None, False)]),
+        ("Reston, OR | Vienna, VA", [("reston", "OR", False), ("vienna", "VA", False)]),
+        ("Reston, OR or Vienna", [("reston", None, False), ("vienna", None, False)]),
+        ("Reston ; OR", [("reston", None, False)]),
+        ("OR", [("or", None, False)]),
+        ("or", [("or", None, False)]),
+        ("  Or  ", [("or", None, False)]),
+        ("Washington, DC", [("washington", "DC", False)]),
+        ("Washington, DC, USA", [("washington", "DC", True)]),
+        ("Washington", [("washington", None, False)]),
+        ("Virginia, Maryland", [("virginia", None, False), ("maryland", None, False)]),
         ("Reston, VA", [("reston", "VA", False)]),
         ("Fairfax County, Virginia", [("fairfax county", "VA", False)]),
         ("Reston, VA, USA", [("reston", "VA", True)]),
@@ -102,6 +133,15 @@ def test_splitting(text, expected):
         ("Reston, Vienna", {"A4", "B10", "A5", "B11"}),
         ("20190, 22180", {"A4", "B10", "A5", "B11"}),
         ("Orlando", set()),
+        ("OR", set()),
+        ("Springfield, OR", set()),
+        ("Reston, OR, USA", set()),
+        ("Washington, DC", set()),
+        ("Washington", set()),
+        ("DC", set()),
+        ("PR", set()),
+        ("Puerto Rico", set()),
+        ("Reston, or Vienna", {"A4", "B10", "A5", "B11"}),
     ],
 )
 def test_matching_against_the_sample_data(sample_listings, text, expected):
@@ -207,12 +247,111 @@ def test_the_length_check_runs_before_any_parsing(monkeypatch):
 )
 def test_parsing_and_matching_are_linear_time(build):
     listing = make_listing()
-    for size in (50, 100, 150, 200):
+    for size in (8, 10, 12, 14, 16, 32, 64, 128, 200):
         text = build(size)
         started = time.perf_counter()
         specs = split_places(text)
         LocationMatcher(specs, Gazetteer()).matches(listing)
-        assert time.perf_counter() - started < 0.05, f"{size} characters took too long"
+        elapsed = time.perf_counter() - started
+        assert elapsed < 0.05, f"{size} characters took {elapsed:.3f}s"
+
+
+@pytest.mark.parametrize("alias", ["us", "U.S", "u.s.a.", "U.S.A", "United States", "america", "America."])
+def test_every_country_alias_matches_everything(alias):
+    listings = [make_listing(id="A"), make_listing(id="B", state="OR", city="Portland", zip="97201")]
+    assert _homes(listings, alias) == {"A", "B"}
+    assert _homes(listings, f"Portland, {alias}") == {"B"}
+
+
+@pytest.mark.parametrize("text", ["DC", "dc", "District of Columbia", "district of columbia"])
+def test_dc_is_a_state(text):
+    listings = [make_listing(id="D", city="Washington", state="DC", zip="20001"), make_listing(id="V")]
+    assert _homes(listings, text) == {"D"}
+
+
+@pytest.mark.parametrize("text", ["PR", "pr", "Puerto Rico"])
+def test_puerto_rico_is_a_state(text):
+    listings = [make_listing(id="P", city="San Juan", state="PR", zip="00901"), make_listing(id="V")]
+    assert _homes(listings, text) == {"P"}
+
+
+def _homes(listings, text: str, cities=None) -> set[str]:
+    gazetteer = GAZETTEER.with_cities(l.city for l in listings)
+    matcher = LocationMatcher(split_places(text), gazetteer)
+    return {l.id for l in listings if matcher.matches(l)}
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Springfield, OR", set()),
+        ("Reston, OR, USA", set()),
+        ("OR", {"P"}),
+        ("or", {"P"}),
+        ("Springfield", {"S"}),
+        ("Springfield, VA", {"S"}),
+        ("Springfield or Reston", {"S", "R"}),
+        ("Springfield, or Reston", {"S", "R"}),
+        ("Springfield or ", {"S"}),
+        ("Portland, OR", {"P"}),
+        ("Portland, OR, USA", {"P"}),
+        ("OR, Portland", {"P"}),
+        ("Washington, DC", {"W"}),
+        ("Washington", set()),
+        ("Washington, WA", set()),
+        ("District of Columbia", {"W"}),
+        ("DC", {"W"}),
+    ],
+)
+def test_oregon_and_washington_dc_are_not_misread(text, expected):
+    listings = [
+        make_listing(id="S", city="Springfield", state="VA", zip="22150", address="1 Birch Ln"),
+        make_listing(id="R", city="Reston", state="VA", zip="20190", address="2 Birch Ln"),
+        make_listing(id="P", city="Portland", state="OR", zip="97201", address="3 Birch Ln"),
+        make_listing(id="W", city="Washington", state="DC", zip="20001", address="4 Birch Ln"),
+    ]
+    assert _homes(listings, text) == expected
+
+
+def test_a_state_name_alone_is_still_the_state():
+    listings = [make_listing(id="W", city="Seattle", state="WA", zip="98101", address="1 Pine Rd")]
+    assert _homes(listings, "Washington") == {"W"}
+
+
+STREET_LISTINGS = [
+    make_listing(id="F1", city="Fairfax", state="VA", zip="22030", address="9 Birch Ln"),
+    make_listing(id="F2", city="Arlington", state="VA", zip="22201", address="100 Fairfax Dr"),
+    make_listing(id="R1", city="Reston", state="VA", zip="20190", address="5 Birch Ln"),
+    make_listing(id="R2", city="Herndon", state="VA", zip="20170", address="1 Reston Pkwy"),
+]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Fairfax", {"F1"}),
+        ("fairfax", {"F1"}),
+        ("Fairfax, VA", {"F1"}),
+        ("Reston", {"R1"}),
+        ("Fairfax Dr", {"F2"}),
+        ("Fairfax Drive", {"F2"}),
+        ("100 Fairfax", {"F2"}),
+        ("Reston Pkwy", {"R2"}),
+        ("Reston Parkway", {"R2"}),
+        ("Fairfax or Reston Pkwy", {"F1", "R2"}),
+    ],
+)
+def test_a_known_city_name_is_not_also_a_street(text, expected):
+    assert _homes(STREET_LISTINGS, text) == expected
+
+
+def test_without_the_listings_cities_a_city_name_still_falls_through_to_streets():
+    matcher = LocationMatcher(split_places("Fairfax"), GAZETTEER)
+    assert {l.id for l in STREET_LISTINGS if matcher.matches(l)} == {"F1", "F2"}
+
+
+def test_county_and_region_names_are_places_too():
+    assert _homes([make_listing(id="X", city="Fairfax County", zip="99999", address="1 Birch Ln")], "Fairfax County") == set()
 
 
 def test_gazetteer_loads_counties_and_region_zips():

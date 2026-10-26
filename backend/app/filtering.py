@@ -26,7 +26,7 @@ def matches(listing: Listing, query: SearchQuery, location: LocationMatcher | No
         return False
     if query.location is not None:
         if location is None:
-            location = LocationMatcher(query.location, Gazetteer())
+            raise ValueError("a query with a location needs a LocationMatcher (see apply_filters)")
         if not location.matches(listing):
             return False
     if query.keyword is not None and query.keyword.casefold() not in listing.description.casefold():

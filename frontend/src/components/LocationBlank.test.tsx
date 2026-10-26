@@ -285,6 +285,39 @@ describe("Location combobox", () => {
     });
   });
 
+  describe("highlight stays visible", () => {
+    it("scrolls the highlighted option into view as the arrow keys move it", async () => {
+      const scrollIntoView = vi.fn();
+      Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+      try {
+        stubPlaces(() => [RESTON, VIENNA, ZIP]);
+        const user = userEvent.setup();
+        render(<Harness />);
+        await user.type(screen.getByRole("combobox", { name: "Location" }), "r");
+        await screen.findByRole("listbox");
+        await user.keyboard("{ArrowDown}{ArrowDown}");
+        const options = screen.getAllByRole("option");
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+        const last = scrollIntoView.mock.contexts.at(-1) as HTMLElement;
+        expect(last).toBe(options[1]);
+        await user.keyboard("{ArrowUp}");
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(options[0]);
+      } finally {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+    });
+
+    it("works where scrollIntoView does not exist", async () => {
+      stubPlaces(() => [RESTON, VIENNA]);
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.type(screen.getByRole("combobox", { name: "Location" }), "r");
+      await screen.findByRole("listbox");
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+    });
+  });
+
   describe("placement", () => {
     type Box = { left: number; right: number; top: number; bottom: number };
 
@@ -329,9 +362,43 @@ describe("Location combobox", () => {
       expect((await open()).style.left).toBe("-22px");
     });
 
-    it("opens above when below would cover the action row, and below when there is room", async () => {
+    it("opens below even with the action row right under it (only the k / m tray avoids it)", async () => {
       stubLayout({ left: 20, right: 120, top: 10, bottom: 40 }, 288, 100, 500, 800, 120);
+      expect(await open()).toHaveAttribute("data-side", "below");
+    });
+
+    it("opens above when it does not fit below but does fit above", async () => {
+      stubLayout({ left: 20, right: 120, top: 400, bottom: 430 }, 288, 100, 500, 500);
       expect(await open()).toHaveAttribute("data-side", "above");
+    });
+
+    it("opens on the side with more room when it fits neither, and caps its height to that room", async () => {
+      stubLayout({ left: 20, right: 120, top: 100, bottom: 130 }, 288, 600, 500, 300);
+      const below = await open();
+      expect(below).toHaveAttribute("data-side", "below");
+      expect(below.style.maxHeight).toBe("156px"); // 300 - 130 - 6 gap - 8 margin
+    });
+
+    it("caps to the room above, and never above the 20rem ceiling", async () => {
+      stubLayout({ left: 20, right: 120, top: 400, bottom: 430 }, 288, 600, 500, 500);
+      const above = await open();
+      expect(above).toHaveAttribute("data-side", "above");
+      expect(above.style.maxHeight).toBe("320px"); // room above is 386
+    });
+
+    it("caps a list that fits below to its room too, and keeps a pinned left offset", async () => {
+      stubLayout({ left: 30, right: 100, top: 10, bottom: 40 }, 300, 100, 320, 120);
+      const listbox = await open();
+      expect(listbox.style.maxHeight).toBe("66px"); // 120 - 40 - 6 - 8, taller list opens on the roomier side
+      expect(listbox.style.left).toBe("-22px");
+    });
+
+    it("never runs off the top of the page: with four-plus options the list stays inside the viewport", async () => {
+      stubLayout({ left: 20, right: 120, top: 150, bottom: 180 }, 288, 400, 500, 300);
+      const listbox = await open();
+      const side = listbox.getAttribute("data-side");
+      const room = side === "below" ? 300 - 180 - 14 : 150 - 14;
+      expect(parseInt(listbox.style.maxHeight, 10)).toBeLessThanOrEqual(room);
     });
 
     it("opens above when below would pass the visual viewport", async () => {

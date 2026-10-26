@@ -15,6 +15,7 @@ any splitting. See README section 4 for the grammar.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .models import Listing
@@ -78,8 +79,31 @@ class PlaceSpec:
     country: bool = False  # a ", USA" style qualifier (matches everything)
 
 
+def _neighbour(text: str, index: int, step: int) -> str:
+    """The nearest non-space character from `index` in direction `step`, or "" at an end."""
+    while 0 <= index < len(text):
+        if not text[index].isspace():
+            return text[index]
+        index += step
+    return ""
+
+
+def _is_state_code_or(text: str, start: int) -> bool:
+    """`or` at `start` is Oregon's code, not the word, when it follows a comma and ends the place.
+
+    `Springfield, OR` and `Reston, OR, USA` are Oregon; `Reston, or Vienna` and `Reston or `
+    (still typing) are separators. Mirrored in frontend/src/places.ts.
+    """
+    return _neighbour(text, start - 1, -1) == "," and _neighbour(text, start + 2, 1) in ("", ",", ";", "|")
+
+
 def _split_on_separators(text: str) -> list[str]:
-    """Split on `;`, `|` and the whole word `or` (case-insensitive)."""
+    """Split on `;`, `|` and the whole word `or` (case-insensitive), except Oregon's `OR`.
+
+    A text that is only `or` is the state code (so `OR` filters to Oregon).
+    """
+    if text.strip().casefold() == "or":
+        return [text]
     pieces: list[str] = []
     start = 0
     n = len(text)
@@ -96,6 +120,7 @@ def _split_on_separators(text: str) -> list[str]:
             and text[i + 1] in "rR"
             and (i == 0 or not text[i - 1].isalnum())
             and (i + 2 == n or not text[i + 2].isalnum())
+            and not _is_state_code_or(text, i)
         ):
             pieces.append(text[start:i])
             start = i + 2
@@ -120,7 +145,12 @@ def _group_commas(chunk: str) -> list[PlaceSpec]:
                 countries[-1] = True
                 continue
             code = state_code(piece)
-            if code is not None and states[-1] is None and state_code(heads[-1]) is None:
+            # `VA, MD` stays two states, but a state's full name followed by a two-letter code
+            # (`Washington, DC`) is a place named like a state, qualified by that code.
+            head_is_state = state_code(heads[-1]) is not None
+            if code is not None and states[-1] is None and (
+                not head_is_state or (len(piece) == 2 and len(heads[-1]) > 2)
+            ):
                 states[-1] = code
                 continue
         heads.append(piece)
@@ -152,6 +182,9 @@ class Area:
 class Gazetteer:
     areas: tuple[Area, ...] = ()
     by_name: dict[str, Area] = field(default_factory=dict, compare=False)
+    # Normalised city names of the loaded listings; a piece that is one of these (or a
+    # county / region name or alias) names a place, so it is not also read as a street.
+    cities: frozenset[str] = field(default_factory=frozenset, compare=False)
 
     @staticmethod
     def of(areas: list[Area]) -> "Gazetteer":
@@ -160,6 +193,10 @@ class Gazetteer:
             for name in (area.name, *area.aliases):
                 by_name.setdefault(normalise(name), area)
         return Gazetteer(tuple(areas), by_name)
+
+    def with_cities(self, names: Iterable[str]) -> "Gazetteer":
+        """A copy that also knows the listings' city names."""
+        return Gazetteer(self.areas, self.by_name, frozenset(normalise(n) for n in names))
 
 
 def _all_digits(text: str) -> bool:
@@ -176,7 +213,7 @@ def _zip_form(head: str) -> tuple[str, bool] | None:
 
 
 @dataclass(frozen=True)
-class _Place:
+class Place:
     spec: PlaceSpec
     zip_exact: str | None = None
     zip_prefix: str | None = None
@@ -202,10 +239,10 @@ class _Place:
             return listing.zip in self.zips
         if not self.street_only and normalise(listing.city) == self.city:
             return True
-        return _contains_run(street_words(listing.address), self.words)
+        return contains_run(street_words(listing.address), self.words)
 
 
-def _contains_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
+def contains_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
     if not needle:
         return False
     last_start = len(haystack) - len(needle)
@@ -215,30 +252,33 @@ def _contains_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
     return False
 
 
-def _compile_place(spec: PlaceSpec, gazetteer: Gazetteer) -> _Place:
+def compile_place(spec: PlaceSpec, gazetteer: Gazetteer) -> Place:
     head = spec.head
     zip_form = _zip_form(head)
     if zip_form is not None:
         digits, is_prefix = zip_form
-        return _Place(spec, zip_prefix=digits) if is_prefix else _Place(spec, zip_exact=digits)
-    code = state_code(head)
+        return Place(spec, zip_prefix=digits) if is_prefix else Place(spec, zip_exact=digits)
+    # In a qualified place the head is a city, county or street, never a state: `Washington, DC`.
+    code = state_code(head) if spec.state is None else None
     if code is not None:
-        return _Place(spec, state=code)
+        return Place(spec, state=code)
     if head in COUNTRY_ALIASES:
-        return _Place(spec, everything=True)
+        return Place(spec, everything=True)
     area = gazetteer.by_name.get(head)
     if area is not None:
-        return _Place(spec, zips=area.zips)
+        return Place(spec, zips=area.zips)
     words = street_words(head)
     street_first = bool(words) and (words[0][0].isdigit() or words[-1] in STREET_TYPES)
-    return _Place(spec, city=head, words=words, street_only=street_first)
+    if not street_first and head in gazetteer.cities:
+        return Place(spec, city=head)  # a known city: no street reading (`Fairfax` is not `Fairfax Dr`)
+    return Place(spec, city=head, words=words, street_only=street_first)
 
 
 class LocationMatcher:
     """Keeps a listing when any of the places matches it."""
 
     def __init__(self, specs: list[PlaceSpec] | tuple[PlaceSpec, ...], gazetteer: Gazetteer):
-        self._places = [_compile_place(spec, gazetteer) for spec in specs]
+        self._places = [compile_place(spec, gazetteer) for spec in specs]
 
     def matches(self, listing: Listing) -> bool:
         return any(place.matches(listing) for place in self._places)

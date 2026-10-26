@@ -215,6 +215,11 @@ describe("fetchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/places?q=Res+%26+more&limit=8", { signal: controller.signal });
   });
 
+  it("drops an item whose kind is not one of the documented kinds", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(200, { items: [item, { ...item, kind: "planet" }] })));
+    await expect(fetchPlaces("r", 8)).resolves.toEqual([item]);
+  });
+
   it("returns no items for a body without a list", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(200, { items: "x" })));
     await expect(fetchPlaces("r", 8)).resolves.toEqual([]);

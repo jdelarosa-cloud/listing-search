@@ -1,4 +1,5 @@
 import { FILTER_FIELDS } from "../searchState";
+import { PLACE_KINDS } from "./types";
 import type { FieldError, ListingDetailResponse, PlaceSuggestion, SearchRequest, SearchResponse } from "./types";
 
 /** The API rejected the parameters (HTTP 400) and said which ones. */
@@ -73,7 +74,7 @@ function isPlaceSuggestion(value: unknown): value is PlaceSuggestion {
   return (
     typeof item.label === "string" &&
     typeof item.value === "string" &&
-    typeof item.kind === "string" &&
+    PLACE_KINDS.some((kind) => kind === item.kind) &&
     typeof item.count === "number" &&
     (item.detail === undefined || typeof item.detail === "string")
   );
