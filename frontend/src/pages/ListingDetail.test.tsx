@@ -108,9 +108,27 @@ describe("ListingDetail, a home listed on two feeds", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A3)));
     renderDetail("/listing/MLS_A/A3?city=Springfield&targetBudget=500000");
 
-    expect(await screen.findByText("On MLS_A and MLS_B · price cut $500 (was $399,500)")).toBeInTheDocument();
+    expect(await screen.findByText("On MLS_A and MLS_B")).toBeInTheDocument();
     const link = screen.getByRole("link", { name: "MLS_B · $399,500 · listed Aug 25, 2026" });
     expect(link).toHaveAttribute("href", "/listing/MLS_B/B9?city=Springfield&targetBudget=500000");
+  });
+
+  it("marks a price cut like a store deal: the badge and the old price struck through", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A3)));
+    renderDetail("/listing/MLS_A/A3");
+
+    expect(await screen.findByText("$500 off")).toHaveClass("deal__pill");
+    expect(screen.getByText("Price cut")).toBeInTheDocument();
+    expect(screen.getByText("$399,500").tagName).toBe("S");
+  });
+
+  it("notes a price rise quietly, with no deal badge", async () => {
+    const raised = { ...A3, price: 470000, priceChange: 5000 };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, raised)));
+    renderDetail("/listing/MLS_A/A3");
+
+    expect(await screen.findByText("Up $5,000 from $465,000")).toBeInTheDocument();
+    expect(screen.queryByText("Price cut")).not.toBeInTheDocument();
   });
 
   it("on the older record's page shows the newer record and no price line of its own", async () => {

@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { describeFacts, describeReason, describeSources, formatPrice, listingPath } from "../format";
+import { describeFacts, describeReason, describeSources, listingPath } from "../format";
 import { CardCarousel } from "./CardCarousel";
 import { FitBadge } from "./FitBadge";
+import { DealBadge, PriceTag } from "./PriceTag";
 
 interface ListingCardProps {
   listing: ListingResult;
@@ -38,8 +39,9 @@ export function ListingCard({ listing, rank, referenceDate, targetBudget, linkSe
         <p className="listing-card__place">
           {listing.city}, {listing.state} {listing.zip}
         </p>
+        <DealBadge listing={listing} className="listing-card__deal" />
         <div className="listing-card__line">
-          <p className="listing-card__price">{formatPrice(listing.price)}</p>
+          <PriceTag listing={listing} className="listing-card__price" />
           <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
         </div>
         <p className="listing-card__facts">{describeFacts(listing)}</p>

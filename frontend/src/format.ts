@@ -120,19 +120,28 @@ export function describeReason(price: number, listedDate: string, referenceDate:
 }
 
 /**
- * "On MLS_A and MLS_B · price cut $500 (was $399,500)" for a home on more than one feed; null for a home on one
- * feed, so those read exactly as before. The listing's own source comes first.
+ * "On MLS_A and MLS_B" for a home on more than one feed; null for a home on one feed, so those read exactly as
+ * before. The listing's own source comes first. A price cut is shown apart from this line (`priceCut`, PriceTag.tsx).
  */
-export function describeSources(
-  listing: Pick<ListingResult, "source" | "price" | "alsoListed" | "priceChange">,
-): string | null {
+export function describeSources(listing: Pick<ListingResult, "source" | "alsoListed">): string | null {
   if (listing.alsoListed.length === 0) return null;
   const sources = [listing.source, ...listing.alsoListed.map((other) => other.source)];
   const names = sources.length === 2 ? sources.join(" and ") : `${sources.slice(0, -1).join(", ")} and ${sources[sources.length - 1]}`;
+  return `On ${names}`;
+}
+
+/** A fall from the home's previous price: the amount off and the old price. Null when the price did not fall. */
+export function priceCut(listing: Pick<ListingResult, "price" | "priceChange">): { off: number; was: number } | null {
   const { priceChange } = listing;
-  if (priceChange === null || priceChange === 0) return `On ${names}`;
-  const kind = priceChange < 0 ? "cut" : "up";
-  return `On ${names} · price ${kind} ${formatPrice(Math.abs(priceChange))} (was ${formatPrice(listing.price - priceChange)})`;
+  if (priceChange === null || priceChange >= 0) return null;
+  return { off: -priceChange, was: listing.price - priceChange };
+}
+
+/** "Up $5,000 from $465,000" after a price rise; null otherwise. Only the detail page shows it; cards stay quiet. */
+export function describePriceRise(listing: Pick<ListingResult, "price" | "priceChange">): string | null {
+  const { priceChange } = listing;
+  if (priceChange === null || priceChange <= 0) return null;
+  return `Up ${formatPrice(priceChange)} from ${formatPrice(listing.price - priceChange)}`;
 }
 
 export function formatDate(isoDate: string): string {

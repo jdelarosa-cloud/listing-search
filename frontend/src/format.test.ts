@@ -7,6 +7,7 @@ import {
   describeFacts,
   describeFit,
   describeListed,
+  describePriceRise,
   describeReason,
   describeSources,
   formatCompactMoney,
@@ -20,6 +21,7 @@ import {
   parsePositiveBudget,
   photoAlt,
   plural,
+  priceCut,
 } from "./format";
 
 describe("budget text", () => {
@@ -243,26 +245,46 @@ describe("normalizeMoney", () => {
 });
 
 describe("describeSources", () => {
-  const base = { source: "MLS_A", price: 399000, alsoListed: [{ key: "MLS_B:B9", source: "MLS_B", id: "B9", price: 399500, listedDate: "2026-08-25" }], priceChange: -500 as number | null };
+  const base = { source: "MLS_A", alsoListed: [{ key: "MLS_B:B9", source: "MLS_B", id: "B9", price: 399500, listedDate: "2026-08-25" }] };
 
   it("is null for a home on one feed, so it reads as before", () => {
-    expect(describeSources({ ...base, alsoListed: [], priceChange: null })).toBeNull();
+    expect(describeSources({ ...base, alsoListed: [] })).toBeNull();
   });
 
-  it("names both feeds and the cut with the price it was", () => {
-    expect(describeSources(base)).toBe("On MLS_A and MLS_B · price cut $500 (was $399,500)");
-  });
-
-  it("reports an increase with the price it was", () => {
-    expect(describeSources({ ...base, price: 470000, priceChange: 5000 })).toBe("On MLS_A and MLS_B · price up $5,000 (was $465,000)");
-  });
-
-  it("gives the feeds alone when the price did not change", () => {
-    expect(describeSources({ ...base, priceChange: null })).toBe("On MLS_A and MLS_B");
+  it("names the feeds only (a price cut is shown apart from it)", () => {
+    expect(describeSources(base)).toBe("On MLS_A and MLS_B");
   });
 
   it("lists three feeds with the listing's own first", () => {
     const alsoListed = [...base.alsoListed, { key: "MLS_C:C1", source: "MLS_C", id: "C1", price: 400000, listedDate: "2026-08-20" }];
-    expect(describeSources({ ...base, alsoListed, priceChange: null })).toBe("On MLS_A, MLS_B and MLS_C");
+    expect(describeSources({ ...base, alsoListed })).toBe("On MLS_A, MLS_B and MLS_C");
+  });
+});
+
+describe("priceCut", () => {
+  it("gives the amount off and the old price after a fall", () => {
+    expect(priceCut({ price: 399000, priceChange: -500 })).toEqual({ off: 500, was: 399500 });
+  });
+
+  it.each([
+    ["a rise", 5000],
+    ["no change", 0],
+    ["no earlier record", null],
+  ])("is null for %s", (_name, priceChange) => {
+    expect(priceCut({ price: 470000, priceChange })).toBeNull();
+  });
+});
+
+describe("describePriceRise", () => {
+  it("gives the rise and the old price", () => {
+    expect(describePriceRise({ price: 470000, priceChange: 5000 })).toBe("Up $5,000 from $465,000");
+  });
+
+  it.each([
+    ["a cut", -500],
+    ["no change", 0],
+    ["no earlier record", null],
+  ])("is null for %s", (_name, priceChange) => {
+    expect(describePriceRise({ price: 399000, priceChange })).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import { describeFacts, describeReason, describeSources, formatDate, formatStatu
 import { formatMiles } from "../geo";
 import { CardCarousel } from "./CardCarousel";
 import { FitBadge } from "./FitBadge";
+import { DealBadge } from "./PriceTag";
 
 interface MapRowDetailsProps {
   id: string;
@@ -32,6 +33,7 @@ export function MapRowDetails({ id, listing, distance, referenceDate, targetBudg
     >
       <CardCarousel key={listing.key} listing={listing} to={to} />
       <p className="map-details__facts">{describeFacts(listing)}</p>
+      <DealBadge listing={listing} className="map-details__deal" />
       {sources && <p className="map-details__sources">{sources}</p>}
       <div className="map-details__fit">
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />

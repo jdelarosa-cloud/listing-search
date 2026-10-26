@@ -38,7 +38,12 @@ const MERGED = listing({
   alsoListed: [{ key: "MLS_B:B9", source: "MLS_B", id: "B9", price: 399500, listedDate: "2026-08-25" }],
   priceChange: -500,
 });
-const LINE = "On MLS_A and MLS_B · price cut $500 (was $399,500)";
+const RAISED = listing({
+  price: 470000,
+  alsoListed: [{ key: "MLS_B:B11", source: "MLS_B", id: "B11", price: 465000, listedDate: "2026-08-15" }],
+  priceChange: 5000,
+});
+const LINE = "On MLS_A and MLS_B";
 
 function renderIn(ui: React.ReactElement) {
   return render(<MemoryRouter>{ui}</MemoryRouter>);
@@ -67,5 +72,38 @@ describe("the sources line", () => {
   ])("%s shows nothing extra for a home on one feed", (_name, view) => {
     renderIn(view(listing()));
     expect(screen.queryByText(/^On MLS/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Price cut")).not.toBeInTheDocument();
+  });
+});
+
+describe("a price cut, shown like a store deal", () => {
+  it.each([
+    ["List card", card],
+    ["compact row", row],
+    ["Map panel", panel],
+  ])("%s shows the red badge with the amount off", (_name, view) => {
+    renderIn(view(MERGED));
+    expect(screen.getByText("$500 off")).toHaveClass("deal__pill");
+    expect(screen.getByText("Price cut")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["List card", card],
+    ["compact row", row],
+  ])("%s strikes through the old price next to the new one", (_name, view) => {
+    renderIn(view(MERGED));
+    expect(screen.getByText("$399,500").tagName).toBe("S");
+    expect(screen.getByText("$399,500").closest("p")).toHaveTextContent("$399,000 was $399,500");
+  });
+
+  it.each([
+    ["List card", card],
+    ["compact row", row],
+    ["Map panel", panel],
+  ])("%s keeps a price rise quiet: the sources line only", (_name, view) => {
+    renderIn(view(RAISED));
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(screen.queryByText("Price cut")).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$465,000/)).not.toBeInTheDocument();
   });
 });

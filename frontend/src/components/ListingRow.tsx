@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { describeFacts, describeReason, describeSources, formatPrice, listingPath } from "../format";
+import { describeFacts, describeReason, describeSources, listingPath } from "../format";
 import { FitBadge } from "./FitBadge";
 import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
+import { DealBadge, PriceTag } from "./PriceTag";
 
 interface ListingRowProps {
   listing: ListingResult;
@@ -42,9 +43,10 @@ export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSea
           {listing.city}, {listing.state} {listing.zip}
         </p>
         {sources && <p className="listing-row__sources">{sources}</p>}
+        <DealBadge listing={listing} className="listing-row__deal" />
       </div>
       <p className="listing-row__facts">{describeFacts(listing)}</p>
-      <p className="listing-row__price">{formatPrice(listing.price)}</p>
+      <PriceTag listing={listing} className="listing-row__price" />
       <div className="listing-row__fit">
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
       </div>

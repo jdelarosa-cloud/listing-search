@@ -5,8 +5,9 @@ import type { ListingDetailResponse } from "../api/types";
 import { FactsStrip } from "../components/FactsStrip";
 import { LocationMap } from "../components/LocationMap";
 import { PhotoCarousel } from "../components/PhotoCarousel";
+import { DealBadge, PriceTag } from "../components/PriceTag";
 import { WhyItFits } from "../components/WhyItFits";
-import { describeSources, formatDate, formatPrice, listingPath, normalizeMoney, plural } from "../format";
+import { describePriceRise, describeSources, formatDate, formatPrice, listingPath, normalizeMoney, plural } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
 import { describeFieldError, filterKey, requestFromSearchParams } from "../searchState";
 
@@ -77,6 +78,7 @@ export function ListingDetail({ resultsOnScreen = null }: ListingDetailProps) {
 
 function ListingView({ listing, linkSearch }: { listing: ListingDetailResponse; linkSearch: string }) {
   const sources = describeSources(listing);
+  const rise = describePriceRise(listing);
   return (
     <article className="detail">
       <PhotoCarousel key={listing.key} listing={listing} />
@@ -88,7 +90,9 @@ function ListingView({ listing, linkSearch }: { listing: ListingDetailResponse; 
             <p className="detail__place">
               {listing.city}, {listing.state} {listing.zip}
             </p>
-            <p className="detail__price">{formatPrice(listing.price)}</p>
+            <DealBadge listing={listing} className="detail__deal" />
+            <PriceTag listing={listing} className="detail__price" />
+            {rise && <p className="detail__rise">{rise}</p>}
             {sources && <p className="detail__sources">{sources}</p>}
           </header>
 
