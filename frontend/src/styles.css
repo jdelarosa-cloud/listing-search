@@ -222,6 +222,14 @@ select:focus-visible,
   left: auto;
 }
 
+/* Set when a tray below the blank would cover the search button or the keyboard. */
+.blank__tray[data-side="above"] {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 0.375rem;
+}
+
 .blank__suffix {
   min-width: 2.75rem;
   min-height: 2.75rem;

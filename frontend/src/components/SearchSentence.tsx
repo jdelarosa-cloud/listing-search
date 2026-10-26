@@ -62,6 +62,8 @@ export function withMoneySuffix(value: string, suffix: MoneySuffix): string {
 }
 
 const TRAY_EDGE_PX = 8;
+/** The tray's 0.375rem margin from the blank (see .blank__tray). */
+const TRAY_GAP_PX = 6;
 
 /** "left" and "right" align the tray to that side of the blank; a number pins it that many px from the blank's left edge. */
 type TrayPlacement = "left" | "right" | number;
@@ -78,12 +80,16 @@ interface MoneySuffixTrayProps {
 function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
   const tray = useRef<HTMLSpanElement>(null);
   const [placement, setPlacement] = useState<TrayPlacement>("left");
+  const [side, setSide] = useState<"below" | "above">("below");
   const scalable = parseScalableMoney(value);
   const current = scalable?.suffix ?? null;
   const canScale = scalable !== null;
 
-  // Left-aligned to the blank if that fits the viewport, else right-aligned, else pinned to the viewport's left margin.
-  // Re-evaluated as the typed text changes the blank's width (and the sentence's wrapping) and on resize / rotation.
+  // Horizontal: left-aligned to the blank if that fits the viewport, else right-aligned, else pinned to the viewport's
+  // left margin. Vertical: below the blank unless that would cover the form's action row (the phone's decimal pad has no
+  // return key, so "Find homes" is how it submits) or run past the visible viewport (the keyboard shrinks the visual
+  // one), in which case above it. Re-evaluated when the blank is resized (the typed text changes its width and the
+  // sentence's wrapping, after this effect has run), on window resize / rotation and as the visual viewport moves.
   useLayoutEffect(() => {
     const element = tray.current;
     const blank = element?.parentElement;
@@ -91,14 +97,32 @@ function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
     const place = () => {
       const viewport = document.documentElement.clientWidth || window.innerWidth;
       const blankRect = blank.getBoundingClientRect();
-      const width = element.getBoundingClientRect().width;
+      const trayRect = element.getBoundingClientRect();
+      const width = trayRect.width;
       if (blankRect.left + width <= viewport - TRAY_EDGE_PX) setPlacement("left");
       else if (blankRect.right - width >= TRAY_EDGE_PX) setPlacement("right");
       else setPlacement(TRAY_EDGE_PX - blankRect.left);
+
+      const visual = window.visualViewport;
+      let limit = visual ? visual.offsetTop + visual.height : window.innerHeight;
+      const actions = blank.closest("form")?.querySelector(".sentence-actions")?.getBoundingClientRect();
+      if (actions && (actions.width > 0 || actions.height > 0)) limit = Math.min(limit, actions.top);
+      const trayBottomIfBelow = blankRect.bottom + TRAY_GAP_PX + trayRect.height;
+      setSide(limit > 0 && trayBottomIfBelow > limit ? "above" : "below");
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    const visual = window.visualViewport;
+    visual?.addEventListener("resize", place);
+    visual?.addEventListener("scroll", place);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(blank);
+    return () => {
+      window.removeEventListener("resize", place);
+      visual?.removeEventListener("resize", place);
+      visual?.removeEventListener("scroll", place);
+      observer?.disconnect();
+    };
   }, [value]);
 
   // If the value changes (Back / Forward) so the focused button becomes disabled, give focus back to the input.
@@ -116,6 +140,7 @@ function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
     <span
       className={placement === "right" ? "blank__tray blank__tray--right" : "blank__tray"}
       style={typeof placement === "number" ? { left: `${placement}px` } : undefined}
+      data-side={side}
       ref={tray}
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}

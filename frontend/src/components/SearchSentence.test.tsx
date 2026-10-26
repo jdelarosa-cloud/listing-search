@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,28 @@ function Harness({ onSubmit = () => {} }: { onSubmit?: () => void }) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+const SPEED_STEPS = [250, 500, 1_000, 2_000, 4_000];
+const SPEED_BUDGET_MS = 50;
+
+/**
+ * Vitest cannot interrupt a synchronous test, so a backtracking regression would hang rather than fail if run at the
+ * largest size. Growing the input step by step fails at the first step over budget, which a regression reaches in well
+ * under a second.
+ */
+function expectFastAtEverySize(shapes: ((spaces: string) => () => void)[]) {
+  shapes.forEach((shape, index) => {
+    for (const size of SPEED_STEPS) {
+      const run = shape(" ".repeat(size));
+      const start = performance.now();
+      run();
+      const elapsed = performance.now() - start;
+      expect(elapsed, `shape ${index} with ${size} spaces took ${elapsed.toFixed(0)} ms`).toBeLessThan(SPEED_BUDGET_MS);
+    }
+  });
+}
 
 describe("withMoneySuffix", () => {
   it.each<[string, MoneySuffix, string]>([
@@ -40,14 +61,18 @@ describe("withMoneySuffix", () => {
 
 describe("withMoneySuffix speed", () => {
   it("stays fast on long runs of spaces", () => {
-    // Vitest cannot interrupt a synchronous test, so the run is sized for a backtracking regression to take
-    // seconds (and fail the timeout) rather than hours (and hang the suite).
-    const spaces = " ".repeat(4_000);
-    for (const text of [`$${spaces}x`, `${spaces}-5`, `${spaces}$${spaces}x`, `5${spaces}x`]) {
+    const unchanged = (make: (spaces: string) => string) => (spaces: string) => () => {
+      const text = make(spaces);
       expect(withMoneySuffix(text, "k")).toBe(text);
-    }
-    expect(withMoneySuffix(`${spaces}$${spaces}5`, "k")).toBe(`${spaces}$${spaces}5k`);
-  }, 1000);
+    };
+    expectFastAtEverySize([
+      unchanged((s) => `$${s}x`),
+      unchanged((s) => `${s}-5`),
+      unchanged((s) => `${s}$${s}x`),
+      unchanged((s) => `5${s}x`),
+      (s) => () => expect(withMoneySuffix(`${s}$${s}5`, "k")).toBe(`${s}$${s}5k`),
+    ]);
+  });
 });
 
 describe("SearchSentence money blanks", () => {
@@ -173,14 +198,28 @@ describe("SearchSentence money blanks", () => {
   });
 
   describe("tray placement", () => {
-    function stubLayout(blankLeft: number, blankRight: number, trayWidth: number, viewport: number) {
+    interface Layout {
+      blankBottom?: number;
+      trayHeight?: number;
+      /** Top of the form's action row; the default places it far below everything. */
+      actionsTop?: number;
+      innerHeight?: number;
+    }
+
+    function stubLayout(blankLeft: number, blankRight: number, trayWidth: number, viewport: number, layout: Layout = {}) {
+      const { blankBottom = 40, trayHeight = 50, actionsTop = 2_000, innerHeight = 800 } = layout;
       vi.stubGlobal("innerWidth", viewport);
+      vi.stubGlobal("innerHeight", innerHeight);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
         const blank = this.classList.contains("blank");
         const tray = this.classList.contains("blank__tray");
+        const actions = this.classList.contains("sentence-actions");
         const left = blank ? blankLeft : 0;
-        const width = blank ? blankRight - blankLeft : tray ? trayWidth : 0;
-        return { width, height: 0, top: 0, left, right: left + width, bottom: 0, x: left, y: 0, toJSON: () => ({}) };
+        const width = blank ? blankRight - blankLeft : tray ? trayWidth : actions ? 300 : 0;
+        const top = actions ? actionsTop : 0;
+        const height = tray ? trayHeight : actions ? 44 : 0;
+        const bottom = blank ? blankBottom : top + height;
+        return { width, height, top, left, right: left + width, bottom, x: left, y: top, toJSON: () => ({}) };
       });
     }
 
@@ -217,6 +256,130 @@ describe("SearchSentence money blanks", () => {
       stubLayout(100, 160, 120, 200);
       fireEvent(window, new Event("resize"));
       expect(tray).toHaveClass("blank__tray--right");
+    });
+
+    it("opens below the blank when there is room above the action row and the viewport's bottom", async () => {
+      stubLayout(100, 160, 120, 400, { actionsTop: 300 });
+      const { container } = render(<Harness />);
+      expect(await openTray(container)).toHaveAttribute("data-side", "below");
+    });
+
+    it("opens above the blank when below would cover the action row", async () => {
+      stubLayout(100, 160, 120, 400, { actionsTop: 80 });
+      const { container } = render(<Harness />);
+      expect(await openTray(container)).toHaveAttribute("data-side", "above");
+    });
+
+    it("opens above the blank when below would run past the viewport's bottom", async () => {
+      stubLayout(100, 160, 120, 400, { innerHeight: 90 });
+      const { container } = render(<Harness />);
+      expect(await openTray(container)).toHaveAttribute("data-side", "above");
+    });
+
+    describe("with a visual viewport", () => {
+      function stubVisualViewport(height: number, offsetTop = 0) {
+        const visual = Object.assign(new EventTarget(), { height, offsetTop });
+        vi.stubGlobal("visualViewport", visual);
+        return visual;
+      }
+
+      it("follows the keyboard: above when the visual viewport shrinks, below when it grows back", async () => {
+        stubLayout(100, 160, 120, 400, { innerHeight: 800 });
+        const visual = stubVisualViewport(800);
+        const { container } = render(<Harness />);
+        const tray = await openTray(container);
+        expect(tray).toHaveAttribute("data-side", "below");
+        visual.height = 90; // the iOS keyboard came up
+        act(() => void visual.dispatchEvent(new Event("resize")));
+        expect(tray).toHaveAttribute("data-side", "above");
+        visual.height = 800;
+        act(() => void visual.dispatchEvent(new Event("resize")));
+        expect(tray).toHaveAttribute("data-side", "below");
+        visual.offsetTop = -720; // the visual viewport scrolled, so its bottom edge moved up
+        act(() => void visual.dispatchEvent(new Event("scroll")));
+        expect(tray).toHaveAttribute("data-side", "above");
+      });
+
+      it("adds and removes its listeners in balance", async () => {
+        stubLayout(100, 160, 120, 400);
+        const visual = stubVisualViewport(800);
+        const add = vi.spyOn(visual, "addEventListener");
+        const remove = vi.spyOn(visual, "removeEventListener");
+        const { unmount } = render(<Harness />);
+        const user = userEvent.setup();
+        await user.click(screen.getByLabelText("Target budget (USD)"));
+        await user.type(screen.getByLabelText("Target budget (USD)"), "12");
+        await user.click(screen.getByLabelText("Min price (USD)"));
+        expect(add.mock.calls.length).toBeGreaterThan(0);
+        unmount();
+        expect(remove.mock.calls.length).toBe(add.mock.calls.length);
+      });
+    });
+
+    describe("as the typed width is applied", () => {
+      const VIEWPORT = 375;
+      const TRAY = 102;
+      const CLEAR = 30;
+      const WRAP_AT = 78; // the blank sits at x 290 until its input is wider than this, then wraps to the line start
+
+      function blankGeometry(blank: HTMLElement) {
+        const width = parseFloat(blank.querySelector("input")!.style.width) || 0;
+        const left = width > WRAP_AT ? 16 : 290;
+        return { left, right: left + width + CLEAR };
+      }
+
+      it("places the tray from the blank's final width, not the previous keystroke's", async () => {
+        const observers = new Set<() => void>();
+        class FakeResizeObserver {
+          constructor(private callback: () => void) {}
+          observe() {
+            observers.add(this.callback);
+          }
+          disconnect() {
+            observers.delete(this.callback);
+          }
+          unobserve() {}
+        }
+        vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+        vi.stubGlobal("innerWidth", VIEWPORT);
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+          let left = 0;
+          let width = 0;
+          if (this.classList.contains("blank__mirror")) width = (this.textContent?.length ?? 0) * 10;
+          else if (this.classList.contains("blank__tray")) width = TRAY;
+          else if (this.classList.contains("blank")) {
+            const geometry = blankGeometry(this);
+            left = geometry.left;
+            width = geometry.right - geometry.left;
+          }
+          return { width, height: 0, top: 0, left, right: left + width, bottom: 0, x: left, y: 0, toJSON: () => ({}) };
+        });
+        // What a browser does after layout: tell every observer the observed boxes changed.
+        const afterLayout = () => act(() => observers.forEach((callback) => callback()));
+
+        const user = userEvent.setup();
+        const { container, unmount } = render(<Harness />);
+        const input = screen.getByLabelText("Target budget (USD)");
+        await user.click(input);
+        const tray = container.querySelector<HTMLElement>(".blank__tray")!;
+
+        await user.type(input, "1");
+        afterLayout();
+        expect(blankGeometry(input.closest<HTMLElement>(".blank")!).left).toBe(290);
+        expect(tray).toHaveClass("blank__tray--right"); // 290 + 102 passes the right edge
+
+        await user.type(input, "2345");
+        afterLayout();
+        expect(tray).toHaveClass("blank__tray--right");
+
+        await user.type(input, "6"); // this keystroke wraps the blank to the line start
+        afterLayout();
+        expect(blankGeometry(input.closest<HTMLElement>(".blank")!).left).toBe(16);
+        expect(tray).not.toHaveClass("blank__tray--right");
+
+        unmount();
+        expect(observers.size).toBe(0);
+      });
     });
   });
 });

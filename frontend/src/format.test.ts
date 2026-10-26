@@ -206,13 +206,24 @@ describe("normalizeMoney", () => {
   );
 
   it("stays fast on a sign followed by a long run of spaces", () => {
-    // Vitest cannot interrupt a synchronous test, so the run is sized for a backtracking regression to take
-    // seconds (and fail the timeout) rather than hours (and hang the suite).
-    const spaces = " ".repeat(4_000);
-    expect(normalizeMoney(`-${spaces}x`)).toBe(`-${spaces}x`);
-    expect(normalizeMoney(`+${spaces}5k`)).toBe("+5000");
-    expect(normalizeMoney(`-$${spaces}-${spaces}x`)).toBe(`-$${spaces}-${spaces}x`);
-  }, 1000);
+    // Vitest cannot interrupt a synchronous test, so the input grows step by step and the first step over budget
+    // fails: a backtracking regression is caught at a small size instead of hanging on the largest.
+    const shapes: ((spaces: string) => [string, string])[] = [
+      (s) => [`-${s}x`, `-${s}x`],
+      (s) => [`+${s}5k`, "+5000"],
+      (s) => [`-$${s}-${s}x`, `-$${s}-${s}x`],
+    ];
+    shapes.forEach((shape, index) => {
+      for (const size of [250, 500, 1_000, 2_000, 4_000]) {
+        const [text, expected] = shape(" ".repeat(size));
+        const start = performance.now();
+        const result = normalizeMoney(text);
+        const elapsed = performance.now() - start;
+        expect(elapsed, `shape ${index} with ${size} spaces took ${elapsed.toFixed(0)} ms`).toBeLessThan(50);
+        expect(result).toBe(expected);
+      }
+    });
+  });
 
   it("trims text it does not recognise", () => {
     expect(normalizeMoney("  abc ")).toBe("abc");
