@@ -90,22 +90,39 @@ export function MapView({ listings, firstRank, linkSearch, referenceDate, target
     setSelectedKey((current) => (current === key ? null : key));
   }
 
-  // After the mini view has rendered, so the row's opened height is what gets scrolled to. A row taller than the panel
-  // aligns its top instead, so the header and photo show first.
-  useEffect(() => {
-    if (selectedKey === null) return;
-    const row = rows.current.get(selectedKey);
+  // The row's opened height is what gets scrolled to, so this runs after the mini view has rendered. A row taller than
+  // the panel scrolls the panel alone to its top (scrollIntoView would move the window too), so the header and photo
+  // show first.
+  function scrollRowIntoView(key: string) {
+    const row = rows.current.get(key);
     if (!row) return;
     const panel = row.closest<HTMLElement>(".map-view__panel");
     const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const tall = panel !== null && row.offsetHeight > panel.clientHeight;
-    row.scrollIntoView?.({ block: tall ? "start" : "nearest", behavior: calm ? "auto" : "smooth" });
+    const behavior = calm ? "auto" : "smooth";
+    if (panel !== null && row.offsetHeight > panel.clientHeight) {
+      const top = panel.scrollTop + row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      panel.scrollTo?.({ top, behavior });
+      return;
+    }
+    row.scrollIntoView?.({ block: "nearest", behavior });
+  }
+
+  useEffect(() => {
+    if (selectedKey !== null) scrollRowIntoView(selectedKey);
+    // Runs on a change of selection only; the function reads refs and the window, not props.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
+
+  // A marker click on the home that is already open changes nothing, so the effect would not scroll its row back.
+  function selectFromMap(key: string) {
+    setSelectedKey(key);
+    if (key === selectedKey) scrollRowIntoView(key);
+  }
 
   return (
     <div className="map-view">
       <div className="map-view__map">
-        <HomesMap homes={homes} selectedKey={selectedKey} onSelect={setSelectedKey} you={you} distances={distances} linkSearch={linkSearch} />
+        <HomesMap homes={homes} selectedKey={selectedKey} onSelect={selectFromMap} you={you} distances={distances} linkSearch={linkSearch} />
       </div>
       <div className="map-view__panel">
         <div className="map-locate">

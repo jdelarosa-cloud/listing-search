@@ -1430,7 +1430,8 @@ describe("App map view", () => {
     const details = screen.getByRole("region", { name: "Details for 456 Oak Ave" });
     expect(rowButton("456 Oak Ave")).toHaveAttribute("aria-controls", details.id);
     expect(within(details).getByText("3 bd · 2 ba · 1,450 sq ft · $362/sq ft")).toBeInTheDocument();
-    expect(details.querySelector(".map-details__reason")).toHaveTextContent(/\S/);
+    expect(details.querySelector(".map-details__reason")).toHaveTextContent(/^\$25k over · listed 55 days ago$/);
+    expect(details).toHaveAttribute("aria-live", "off");
     expect(within(details).getByText("Status").nextElementSibling).toHaveTextContent("Active");
     expect(within(details).getByText("Listed").nextElementSibling).toHaveTextContent("Aug 29, 2026");
     expect(within(details).getByText("Bright condo")).toBeInTheDocument();
@@ -1456,6 +1457,54 @@ describe("App map view", () => {
 
     expect(rowButton("456 Oak Avenue")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Details for 456 Oak Avenue" })).toBeInTheDocument();
+  });
+
+  it("clicking the marker of the already-open home scrolls its row back into view", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
+    try {
+      mapFetch();
+      renderInView(MAP_PATH);
+      await waitFor(() => expect(markers()).toHaveLength(4));
+      await user.click(screen.getByRole("button", { name: "Marker: 456 Oak Ave" }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      scrollIntoView.mockClear();
+
+      await user.click(screen.getByRole("button", { name: "Marker: 456 Oak Ave" }));
+      expect(rowButton("456 Oak Ave")).toHaveAttribute("aria-expanded", "true");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(mapRows()[0]);
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("a row taller than the panel scrolls the panel alone to the row's top, not the window", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: scrollTo, configurable: true, writable: true });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { get: () => 900, configurable: true });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { get: () => 400, configurable: true });
+    try {
+      mapFetch();
+      renderInView(MAP_PATH);
+      await waitFor(() => expect(markers()).toHaveLength(4));
+
+      await user.click(rowButton("456 Oak Ave"));
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo.mock.contexts[0]).toBe(document.querySelector(".map-view__panel"));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+      delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+      delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+    }
   });
 
   it("a second click on the open row closes it and clears the selection on the map", async () => {

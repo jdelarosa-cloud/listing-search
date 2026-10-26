@@ -25,7 +25,10 @@ export function MapRowDetails({ id, listing, distance, referenceDate, targetBudg
   const to = { pathname: listingPath(listing), search: linkSearch };
   const reason = describeReason(listing.price, listing.listedDate, referenceDate, listing.scoreBreakdown.budget === null ? null : targetBudget);
   return (
-    <section id={id} className="map-details" aria-label={`Details for ${listing.address}`}>
+    <section id={id} className="map-details" aria-label={`Details for ${listing.address}`}
+      // The results region is polite; the row button's aria-expanded announces the opening, and reading the whole mini view too would be noise.
+      aria-live="off"
+    >
       <CardCarousel key={listing.key} listing={listing} to={to} />
       <p className="map-details__facts">{describeFacts(listing)}</p>
       <div className="map-details__fit">
