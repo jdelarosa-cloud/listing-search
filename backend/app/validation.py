@@ -6,7 +6,7 @@ fixing them one by one. The module also exports `parse_target_budget` for the
 single-listing route: it validates just that one value, with the same rule and
 messages as a search, and returns a float (or None when it is blank).
 
-Rules (documented in the README):
+Rules (documented in docs/API.md):
 - Blank optional inputs mean "no filter".
 - Numbers are plain ASCII decimals: an optional sign, digits, an optional
   decimal point. No exponent ("1e5"), digit separators ("4_00_000"),

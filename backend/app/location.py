@@ -11,7 +11,7 @@ Two stages, so validation needs no data and matching needs no parsing:
 
 Everything here is linear in the input: scanning is by index, the only regular expression
 is one single-class word scan, and the 200-character limit is checked by the caller before
-any splitting. See README section 4 for the grammar.
+any splitting. See docs/API.md for the grammar.
 """
 
 from __future__ import annotations

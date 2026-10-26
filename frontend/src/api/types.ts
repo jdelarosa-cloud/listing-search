@@ -9,7 +9,7 @@ export interface SearchFormValues {
   pageSize: string;
 }
 
-/** The API's `sort` values (see the README). */
+/** The API's `sort` values (see docs/API.md). */
 export type SortOption = "fit" | "price_asc" | "price_desc" | "newest" | "size_desc" | "price_per_sqft_asc";
 
 /** A form submission plus the page to fetch and the order to fetch it in. */
@@ -29,7 +29,7 @@ export interface Photo {
   caption: string;
 }
 
-/** Another feed's record of the same home (see the README's de-duplication section). */
+/** Another feed's record of the same home (see docs/DECISIONS.md). */
 export interface AlsoListed {
   key: string;
   source: string;

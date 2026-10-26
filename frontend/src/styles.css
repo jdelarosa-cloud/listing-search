@@ -1,4 +1,4 @@
-/* Palette and type: see README "Design". Paper and ink, with a tomato signal
+/* Palette and type: see docs/DESIGN.md. Paper and ink, with a tomato signal
    and a cobalt accent. --signal and --cobalt are for fills and large marks;
    text uses their -ink variants. Every text pairing is >= 4.5:1. */
 :root {
