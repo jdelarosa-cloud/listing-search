@@ -1486,6 +1486,8 @@ describe("App map view", () => {
     const scrollTo = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
     Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: scrollTo, configurable: true, writable: true });
+    // jsdom defines offsetHeight on HTMLElement.prototype itself, so it is put back afterwards, not deleted.
+    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { get: () => 900, configurable: true });
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { get: () => 400, configurable: true });
     try {
@@ -1502,7 +1504,9 @@ describe("App map view", () => {
     } finally {
       delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
-      delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+      if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+      else delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+      // clientHeight lives on Element.prototype, so deleting the shadow restores it.
       delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
     }
   });

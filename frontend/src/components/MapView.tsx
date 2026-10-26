@@ -110,7 +110,6 @@ export function MapView({ listings, firstRank, linkSearch, referenceDate, target
   useEffect(() => {
     if (selectedKey !== null) scrollRowIntoView(selectedKey);
     // Runs on a change of selection only; the function reads refs and the window, not props.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
 
   // A marker click on the home that is already open changes nothing, so the effect would not scroll its row back.

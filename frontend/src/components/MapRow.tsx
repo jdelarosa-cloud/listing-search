@@ -71,7 +71,8 @@ export function MapRow({ listing, rank, distance, selected, referenceDate, targe
       {selected ? (
         <MapRowDetails id={detailsId} listing={listing} distance={distance} referenceDate={referenceDate} targetBudget={targetBudget} linkSearch={linkSearch} />
       ) : (
-        <Link className="map-row__open" to={{ pathname: listingPath(listing), search: linkSearch }}>
+        // aria-live="off": coming back when the row closes, it is not news for the results' polite live region.
+        <Link className="map-row__open" to={{ pathname: listingPath(listing), search: linkSearch }} aria-live="off">
           Open home →<span className="visually-hidden"> {listing.address}</span>
         </Link>
       )}

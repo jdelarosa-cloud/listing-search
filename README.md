@@ -482,8 +482,8 @@ frontend/
     components/HomesMap.test.tsx  HomesMap against a mocked Leaflet
     components/MapRow.tsx       one home in the Map's panel: rank, thumbnail, address and place,
                                 price, fit badge, distance; the header toggle and a closed row's "Open home" link
-    components/MapRowDetails.tsx  the open row's mini view: carousel, facts, fit and reason, status
-                                and listed date, description, "Open home" pill
+    components/MapRowDetails.tsx  the open row's mini view: carousel, facts, fit and reason, status,
+                                listed date and (once located) distance, description, "Open home" pill
     components/FitBackdrop.tsx  the SVG axes, fit zones and crosshair of the detail page's mini field
     components/MiniFitField.tsx one home on the fit field, on the detail page (no interaction)
     components/ResultsSkeleton.tsx  six shimmering placeholders (cards or rows), or one box the
