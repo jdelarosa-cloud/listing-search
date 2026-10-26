@@ -2,11 +2,12 @@ import { useRef, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { formatPercent, formatPrice, listingPath } from "../format";
+import { formatPercent, formatPrice, listingPath, priceCut } from "../format";
 import { formatMiles } from "../geo";
 import { FitBadge } from "./FitBadge";
 import { ListingPhoto } from "./ListingPhoto";
 import { MapRowDetails } from "./MapRowDetails";
+import { DealBadge, PriceTag } from "./PriceTag";
 
 interface MapRowProps {
   listing: ListingResult;
@@ -38,8 +39,16 @@ export function MapRow({ listing, rank, distance, selected, referenceDate, targe
     header.current?.focus();
   }
   const place = `${listing.city}, ${listing.state}`;
+  const cut = priceCut(listing);
   // Spelled out because the row's parts are separate boxes: read from its content, the name would run them together.
-  const name = [listing.address, place, formatPrice(listing.price), `${formatPercent(listing.relevanceScore)} fit`, ...(distance === null ? [] : [formatMiles(distance)])].join(", ");
+  const name = [
+    listing.address,
+    place,
+    formatPrice(listing.price),
+    ...(cut === null ? [] : [`price cut ${formatPrice(cut.off)} from ${formatPrice(cut.was)}`]),
+    `${formatPercent(listing.relevanceScore)} fit`,
+    ...(distance === null ? [] : [formatMiles(distance)]),
+  ].join(", ");
   return (
     <div className={selected ? "map-row map-row--selected" : "map-row"} onKeyDown={closeOnEscape}>
       <button
@@ -61,8 +70,9 @@ export function MapRow({ listing, rank, distance, selected, referenceDate, targe
         <span className="map-row__head">
           <span className="map-row__address">{listing.address}</span>
           <span className="map-row__place">{place}</span>
+          <DealBadge listing={listing} className="map-row__deal" as="span" />
         </span>
-        <span className="map-row__price">{formatPrice(listing.price)}</span>
+        <PriceTag listing={listing} className="map-row__price" as="span" />
         <span className="map-row__fit">
           <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
         </span>

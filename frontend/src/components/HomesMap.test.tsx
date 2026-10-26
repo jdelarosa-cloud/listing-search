@@ -300,6 +300,23 @@ describe("HomesMap", () => {
     expect(created.dots).toHaveLength(1);
   });
 
+  it("marks a price cut on the marker's tooltip and popup like a store deal, and leaves a rise off both", () => {
+    const cut = { ...HOMES[0], listing: { ...HOMES[0].listing, priceChange: -2500 } };
+    const rise = { ...HOMES[1], listing: { ...HOMES[1].listing, priceChange: 5000 } };
+    renderMap({ homes: [cut, rise] });
+    const [cutMarker, riseMarker] = created.circles;
+
+    expect(cutMarker.tooltip!.textContent).toBe("01 · 456 Oak Ave $2,500 off");
+    expect(cutMarker.tooltip!.querySelector(".deal__pill")?.textContent).toBe("$2,500 off");
+    expect(cutMarker.popup!.querySelector(".deal")?.textContent).toBe("$2,500 off Price cut");
+    expect(cutMarker.popup!.querySelector(".home-popup__facts")?.textContent).toBe("$525,000 was $527,500 · 85% fit");
+    expect(cutMarker.popup!.querySelector(".home-popup__facts s")?.textContent).toBe("$527,500");
+
+    expect(riseMarker.tooltip!.textContent).toBe("02 · 9 Elm Ct");
+    expect(riseMarker.popup!.querySelector(".deal")).toBeNull();
+    expect(riseMarker.popup!.querySelector(".home-popup__facts")?.textContent).toBe("$527,500 · 83% fit");
+  });
+
   it("puts address, place, price and fit in each popup, the distance once it is known, and an Open home link that navigates in the app", () => {
     const { update } = renderMap();
     const popup = () => created.circles[0].popup!;

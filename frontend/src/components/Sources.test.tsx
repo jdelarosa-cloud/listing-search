@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ListingResult } from "../api/types";
 import { ListingCard } from "./ListingCard";
 import { ListingRow } from "./ListingRow";
+import { MapRow } from "./MapRow";
 import { MapRowDetails } from "./MapRowDetails";
 
 function listing(overrides: Partial<ListingResult> = {}): ListingResult {
@@ -54,6 +55,9 @@ const row = (l: ListingResult) => <ListingRow listing={l} rank={1} referenceDate
 const panel = (l: ListingResult) => (
   <MapRowDetails id="d" listing={l} distance={null} referenceDate="2026-10-23" targetBudget={null} linkSearch="" />
 );
+const mapRow = (l: ListingResult, selected = false) => (
+  <MapRow listing={l} rank={1} distance={null} selected={selected} referenceDate="2026-10-23" targetBudget={null} linkSearch="" onToggle={() => {}} />
+);
 
 describe("the sources line", () => {
   it.each([
@@ -80,21 +84,32 @@ describe("a price cut, shown like a store deal", () => {
   it.each([
     ["List card", card],
     ["compact row", row],
-    ["Map panel", panel],
+    ["Map list row", (l: ListingResult) => mapRow(l)],
   ])("%s shows the red badge with the amount off", (_name, view) => {
     renderIn(view(MERGED));
     expect(screen.getByText("$500 off")).toHaveClass("deal__pill");
     // Read as one phrase, not "offPrice cut".
-    expect(screen.getByText("Price cut").closest("p")?.textContent).toBe("$500 off Price cut");
+    expect(screen.getByText("Price cut").closest(".deal")?.textContent).toBe("$500 off Price cut");
   });
 
   it.each([
     ["List card", card],
     ["compact row", row],
+    ["Map list row", (l: ListingResult) => mapRow(l)],
   ])("%s strikes through the old price next to the new one", (_name, view) => {
     renderIn(view(MERGED));
     expect(screen.getByText("$399,500").tagName).toBe("S");
-    expect(screen.getByText("$399,500").closest("p")).toHaveTextContent("$399,000 was $399,500");
+    expect(screen.getByText("$399,500").closest(".price-was")?.parentElement).toHaveTextContent("$399,000 was $399,500");
+  });
+
+  it("names the cut in the Map list row's button, whose label replaces its content", () => {
+    renderIn(mapRow(MERGED));
+    expect(screen.getByRole("button", { name: "789 Pine Rd, Fairfax, VA, $399,000, price cut $500 from $399,500, 80% fit" })).toBeInTheDocument();
+  });
+
+  it("shows the badge once in an opened Map list row, in its header, not again in the panel below", () => {
+    renderIn(mapRow(MERGED, true));
+    expect(screen.getAllByText("Price cut")).toHaveLength(1);
   });
 
   it.each([
@@ -106,5 +121,12 @@ describe("a price cut, shown like a store deal", () => {
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(screen.queryByText("Price cut")).not.toBeInTheDocument();
     expect(screen.queryByText(/\$465,000/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a price rise out of the Map list row and its label", () => {
+    renderIn(mapRow(RAISED));
+    expect(screen.queryByText("Price cut")).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$465,000/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "789 Pine Rd, Fairfax, VA, $470,000, 80% fit" })).toBeInTheDocument();
   });
 });

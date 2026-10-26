@@ -2288,8 +2288,30 @@ select:focus-visible,
   margin-top: 0.125rem;
 }
 
-.map-details__deal {
-  margin-top: 0.5rem;
+/* Map view: the list row (a button, so the badge and price are spans), the marker's tooltip and its popup. */
+.map-row__deal {
+  margin-top: 0.25rem;
+}
+
+.map-row__price .price-was {
+  display: block;
+  margin-top: 0.125rem;
+  text-align: right;
+}
+
+.home-tooltip .deal__pill {
+  margin-left: 0.25rem;
+  padding: 0.125rem 0.3125rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.home-popup .home-popup__deal {
+  margin-top: 0.375rem;
+}
+
+.home-popup .price-was {
+  font-size: inherit;
 }
 
 .detail__deal {

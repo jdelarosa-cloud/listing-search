@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { formatPercent, formatPrice, listingPath } from "../format";
+import { formatPercent, formatPrice, listingPath, priceCut } from "../format";
 import { formatMiles, type Coordinates } from "../geo";
 
 export interface RankedHome {
@@ -52,13 +52,30 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return node;
 }
 
+/** The red "$2,000 off" pill of a price cut (PriceTag.tsx's DealBadge, built outside React for Leaflet). */
+function dealPill(off: number): HTMLElement {
+  return element("span", "deal__pill", `${formatPrice(off)} off`);
+}
+
 function tooltipContent({ listing, rank }: RankedHome): HTMLElement {
-  return element("span", "home-tooltip", `${String(rank).padStart(2, "0")} · ${listing.address}`);
+  const tooltip = element("span", "home-tooltip", `${String(rank).padStart(2, "0")} · ${listing.address}`);
+  const cut = priceCut(listing);
+  if (cut !== null) tooltip.append(" ", dealPill(cut.off));
+  return tooltip;
 }
 
 function popupContent({ listing }: RankedHome, distance: number | undefined, href: string, open: (href: string) => void): HTMLElement {
-  const facts = [formatPrice(listing.price), `${formatPercent(listing.relevanceScore)} fit`];
-  if (distance !== undefined) facts.push(formatMiles(distance));
+  const cut = priceCut(listing);
+  // "$450,000 was ~~$452,000~~ · 68% fit · 2.1 mi", the old price only after a cut.
+  const facts = element("p", "home-popup__facts", formatPrice(listing.price));
+  if (cut !== null) {
+    const was = element("span", "price-was", "was ");
+    was.append(element("s", "", formatPrice(cut.was)));
+    facts.append(" ", was);
+  }
+  const rest = [`${formatPercent(listing.relevanceScore)} fit`];
+  if (distance !== undefined) rest.push(formatMiles(distance));
+  facts.append(` · ${rest.join(" · ")}`);
   const link = element("a", "home-popup__open", "Open home →");
   link.setAttribute("href", href);
   // The popup lives outside React, so its link is a plain anchor: a plain click navigates in the app, a modified
@@ -72,9 +89,13 @@ function popupContent({ listing }: RankedHome, distance: number | undefined, hre
   box.append(
     element("p", "home-popup__address", listing.address),
     element("p", "home-popup__place", `${listing.city}, ${listing.state} ${listing.zip}`),
-    element("p", "home-popup__facts", facts.join(" · ")),
-    link,
   );
+  if (cut !== null) {
+    const deal = element("p", "deal home-popup__deal");
+    deal.append(dealPill(cut.off), " ", element("span", "deal__label", "Price cut"));
+    box.append(deal);
+  }
+  box.append(facts, link);
   return box;
 }
 
