@@ -84,7 +84,8 @@ describe("a price cut, shown like a store deal", () => {
   ])("%s shows the red badge with the amount off", (_name, view) => {
     renderIn(view(MERGED));
     expect(screen.getByText("$500 off")).toHaveClass("deal__pill");
-    expect(screen.getByText("Price cut")).toBeInTheDocument();
+    // Read as one phrase, not "offPrice cut".
+    expect(screen.getByText("Price cut").closest("p")?.textContent).toBe("$500 off Price cut");
   });
 
   it.each([

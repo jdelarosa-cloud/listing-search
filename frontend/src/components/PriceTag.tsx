@@ -9,7 +9,8 @@ export function DealBadge({ listing, className }: { listing: Priced; className: 
   if (cut === null) return null;
   return (
     <p className={`deal ${className}`}>
-      <span className="deal__pill">{formatPrice(cut.off)} off</span>
+      {/* The space keeps the text "$2,000 off Price cut" for screen readers and copying; the flex gap spaces it on screen. */}
+      <span className="deal__pill">{formatPrice(cut.off)} off</span>{" "}
       <span className="deal__label">Price cut</span>
     </p>
   );
