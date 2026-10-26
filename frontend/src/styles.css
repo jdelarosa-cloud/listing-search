@@ -379,7 +379,7 @@ select:focus-visible,
   scroll-margin-top: 0.75rem;
 }
 
-/* Two rows: what is on screen with the Field | List choice, then (List only) a quieter toolbar. */
+/* Two rows: what is on screen with the Map | List choice, then (List only) a quieter toolbar. */
 .results-header {
   display: flex;
   flex-direction: column;
@@ -501,7 +501,7 @@ select:focus-visible,
   opacity: 0.55;
 }
 
-/* The photo box shared by the cards and the Field's focus card. */
+/* The photo box of the cards. */
 .listing-media {
   position: relative;
   z-index: 1;
@@ -985,9 +985,7 @@ select:focus-visible,
 }
 
 .listing-card:hover .card-carousel__btn,
-.listing-card:focus-within .card-carousel__btn,
-.focus-card:hover .card-carousel__btn,
-.focus-card:focus-within .card-carousel__btn {
+.listing-card:focus-within .card-carousel__btn {
   opacity: 1;
 }
 
@@ -1537,7 +1535,7 @@ select:focus-visible,
   border-top: 1px solid var(--hairline);
 }
 
-/* --- The fit field -------------------------------------------------------- */
+/* --- View toggles --------------------------------------------------------- */
 
 .view-toggle {
   display: inline-flex;
@@ -1569,42 +1567,339 @@ select:focus-visible,
   background: var(--ink);
 }
 
-/* The layout switch is secondary to Field | List, so it is drawn smaller. */
+/* The layout switch is secondary to Map | List, so it is drawn smaller. */
 .view-toggle--small .view-toggle__option {
   min-height: 1.75rem;
   padding: 0.125rem 0.75rem;
   font-size: 0.8125rem;
 }
 
-.fit-field__layout {
+/* --- The map -------------------------------------------------------------- */
+
+/* Phone: the map on top, the panel below it. Desktop: map left, panel right, one height, the panel scrolling. */
+.map-view {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
+.map-view__map {
+  min-width: 0;
+  height: 55vh;
+  min-height: 320px;
+}
+
+.map-view__panel {
+  min-width: 0;
+  min-height: 0;
+}
+
 @media (min-width: 768px) {
-  .fit-field__layout {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    align-items: start;
+  .map-view {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    height: min(70vh, 760px);
+    min-height: 320px;
+  }
+
+  .map-view__map {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .map-view__panel {
+    overflow-y: auto;
+    /* Room for the selected row's hairline and the focus ring inside the scroll box. */
+    padding: 2px;
   }
 }
 
-.fit-plot {
-  position: relative;
-  aspect-ratio: 4 / 3;
+/* Until the first Map results arrive: a hairline box the map's size. */
+.map-skeleton {
+  height: 55vh;
+  min-height: 320px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
 }
 
 @media (min-width: 768px) {
-  .fit-plot {
-    aspect-ratio: 3 / 2;
+  .map-skeleton {
+    height: min(70vh, 760px);
   }
 }
 
-.fit-plot__svg {
-  display: block;
+.homes-map {
   width: 100%;
   height: 100%;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
 }
+
+/* Leaflet's own stylesheet sets these on .leaflet-container; the doubled class wins without !important. */
+.homes-map.leaflet-container {
+  font-family: var(--font-sans);
+  background: var(--hairline);
+}
+
+.homes-map--failed {
+  display: grid;
+  place-items: center;
+  border-color: var(--hairline);
+}
+
+.homes-map--failed p {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+/* Leaflet's controls, tooltips and popups, drawn in hairlines without shadows. */
+.homes-map .leaflet-bar,
+.homes-map .leaflet-tooltip,
+.homes-map .leaflet-popup-content-wrapper,
+.homes-map .leaflet-popup-tip {
+  box-shadow: none;
+}
+
+.homes-map .leaflet-bar {
+  border: 1px solid var(--ink);
+}
+
+.homes-map .leaflet-tooltip {
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+}
+
+.homes-map .leaflet-tooltip-top::before {
+  border-top-color: var(--ink);
+}
+
+.homes-map .leaflet-popup-content-wrapper {
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+}
+
+.homes-map .leaflet-popup-tip {
+  border: 1px solid var(--ink);
+}
+
+.home-popup p {
+  margin: 0;
+}
+
+.home-popup .home-popup__address {
+  font-family: var(--font-serif);
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+.home-popup .home-popup__place {
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.home-popup .home-popup__facts {
+  margin-top: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.home-popup .home-popup__open {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* The user: a cobalt dot with a ring that pulses outward (still under reduced motion, see the end of the file). */
+.homes-map__you::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--cobalt);
+  border-radius: 50%;
+  opacity: 0.5;
+  animation: you-pulse 1.8s ease-out infinite;
+}
+
+.homes-map__you-dot {
+  position: absolute;
+  inset: 4px;
+  background: var(--cobalt);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+@keyframes you-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+.map-locate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding-bottom: 0.875rem;
+}
+
+.map-locate__status {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.map-locate__forget {
+  min-height: 2.25rem;
+  font-size: 0.875rem;
+}
+
+.map-view__order {
+  margin: 0 0 0.375rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.map-view__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ink);
+}
+
+.map-view__list > li {
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* A newer search is loading; the rows on screen stay until it replaces them. */
+.map-view__list--busy {
+  opacity: 0.55;
+}
+
+.map-row {
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+
+.map-row--selected {
+  background: var(--surface);
+  border-color: var(--ink);
+}
+
+.map-row__select {
+  display: grid;
+  grid-template-columns: 1.5rem 4rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "no thumb head price"
+    "no thumb fit distance";
+  align-items: center;
+  gap: 0.125rem 0.625rem;
+  width: 100%;
+  padding: 0.25rem;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.map-row__select:hover {
+  background: var(--surface);
+}
+
+.map-row__no {
+  grid-area: no;
+  font-family: var(--font-serif);
+  font-size: 1.125rem;
+  line-height: 1.1;
+}
+
+.map-row__thumb {
+  grid-area: thumb;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+
+.map-row__thumb .photo--fallback {
+  height: 100%;
+  font-size: 1rem;
+}
+
+.map-row__head {
+  grid-area: head;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-row__address {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.map-row__place {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.map-row__price {
+  grid-area: price;
+  justify-self: end;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.map-row__fit {
+  grid-area: fit;
+  min-width: 0;
+}
+
+.map-row .fit-badge {
+  width: 5.5rem;
+}
+
+.map-row__distance {
+  grid-area: distance;
+  justify-self: end;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.map-row__open {
+  align-self: flex-end;
+  padding: 0 0.25rem 0.125rem;
+  font-size: 0.8125rem;
+}
+
+/* --- The detail page's mini fit field ------------------------------------- */
 
 .fit-frame {
   fill: var(--surface);
@@ -1633,27 +1928,6 @@ select:focus-visible,
   fill: var(--surface);
   stroke: var(--signal);
   stroke-width: 2;
-}
-
-.fit-target-pulse {
-  fill: none;
-  stroke: var(--signal);
-  stroke-width: 2;
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fit-pulse 900ms ease-out 1 both;
-}
-
-@keyframes fit-pulse {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(4);
-  }
 }
 
 .fit-text {
@@ -1705,276 +1979,6 @@ select:focus-visible,
   fill: var(--ink);
 }
 
-/* No budget: the plot is a faint ghost of the field, and a prompt sits on it. */
-.fit-plot--ghost .fit-frame {
-  stroke: var(--hairline);
-}
-
-.fit-ghost {
-  fill: none;
-  stroke: var(--hairline);
-  stroke-width: 1;
-}
-
-.fit-budget {
-  position: absolute;
-  z-index: 3;
-  width: min(20rem, calc(100% - 2rem));
-  padding: 1rem;
-  background: var(--surface);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  transform: translate(-50%, -50%);
-}
-
-/* A search is running: the prompt keeps what was typed but steps out of the way. */
-.fit-budget--waiting {
-  visibility: hidden;
-}
-
-.fit-budget__title {
-  margin: 0 0 0.75rem;
-  font-family: var(--font-serif);
-  font-size: 1.375rem;
-  line-height: 1.15;
-}
-
-.fit-budget__row {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.fit-budget__input {
-  flex: 1;
-  min-width: 0;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.875rem;
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--ink);
-  border-radius: 999px;
-}
-
-.fit-budget__input::placeholder {
-  color: var(--ink-muted);
-  opacity: 1;
-}
-
-.fit-plot__homes {
-  position: absolute;
-}
-
-.fit-plot--busy .fit-plot__homes {
-  opacity: 0.55;
-}
-
-/*
- * A home's centre sits at its fractions of the plot (left / top percentages of the homes layer, which is the
- * plot), pulled back by half its 24 px size and moved by the overlap nudge with margins. Nothing here needs
- * container queries, so the positions are right in any browser, and transform is left free for the glide (a Web
- * Animation from FitField, from the old offset to none).
- */
-.fit-home {
-  position: absolute;
-  left: calc(var(--x) * 100%);
-  top: calc(var(--y) * 100%);
-  z-index: 1;
-  width: 24px;
-  height: 24px;
-  margin: calc(var(--ny) - 12px) 0 0 calc(var(--nx) - 12px);
-  padding: 0;
-  color: var(--ink);
-  background: none;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.fit-home::before {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  background: var(--ink);
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-}
-
-.fit-home--under::before {
-  background: var(--cobalt);
-}
-
-.fit-home--over::before {
-  background: var(--signal);
-}
-
-.fit-home--selected {
-  z-index: 2;
-}
-
-.fit-home--selected::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 2px solid var(--signal);
-  border-radius: 50%;
-}
-
-.fit-home:hover,
-.fit-home:focus-visible {
-  z-index: 3;
-}
-
-.fit-home__label {
-  display: none;
-  position: absolute;
-  top: 50%;
-  left: 27px;
-  padding: 0 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--paper);
-  background: var(--ink);
-  border-radius: 999px;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.fit-home--label-left .fit-home__label {
-  left: auto;
-  right: 27px;
-}
-
-.fit-home--top .fit-home__label,
-.fit-home--selected .fit-home__label,
-.fit-home:hover .fit-home__label,
-.fit-home:focus-visible .fit-home__label {
-  display: block;
-}
-
-/* Three always-on labels crowd a phone-width field; there only the selected home is labelled. */
-@media (max-width: 767px) {
-  .fit-home--top:not(.fit-home--selected):not(:hover):not(:focus-visible) .fit-home__label {
-    display: none;
-  }
-}
-
-.fit-home__arrow {
-  position: absolute;
-  top: 50%;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1;
-  color: var(--ink);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.fit-home--edge-right .fit-home__arrow {
-  left: 22px;
-}
-
-.fit-home--edge-left .fit-home__arrow {
-  right: 22px;
-}
-
-.focus-card {
-  min-width: 0;
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  touch-action: pan-y;
-}
-
-.focus-card--empty {
-  aspect-ratio: 4 / 3;
-}
-
-.focus-card--hint {
-  padding: 1.25rem;
-}
-
-.focus-card--hint p {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  color: var(--ink-muted);
-}
-
-.focus-card .listing-media {
-  margin-bottom: 0;
-  border-width: 0 0 1px;
-  border-radius: 0;
-}
-
-.focus-card__body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.375rem;
-  padding: 1rem;
-}
-
-.focus-card__count {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--ink-muted);
-}
-
-.focus-card__hint {
-  display: none;
-}
-
-@media (max-width: 767px) {
-  .focus-card__hint {
-    display: inline;
-  }
-}
-
-.focus-card__address {
-  font-size: 1.75rem;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-
-.focus-card__place {
-  margin: 0;
-  font-size: 0.9375rem;
-  color: var(--ink-muted);
-}
-
-.focus-card__price {
-  margin: 0.25rem 0 0;
-  font-size: 1.25rem;
-  font-weight: 500;
-  line-height: 1.2;
-}
-
-.focus-card__facts {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-}
-
-.focus-card__reason {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
-
-.focus-card__open {
-  margin-top: 0.5rem;
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
 .mini-field {
   display: block;
   width: 100%;
@@ -2002,7 +2006,7 @@ select:focus-visible,
     transition: none;
   }
 
-  .fit-target-pulse {
+  .homes-map__you::before {
     animation: none;
   }
 }

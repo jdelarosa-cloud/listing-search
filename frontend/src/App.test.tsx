@@ -1,11 +1,35 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import type { ListingDetailResponse, ListingResult, SearchResponse } from "./api/types";
+import type { HomesMapProps } from "./components/HomesMap";
+
+// Leaflet needs a layout engine jsdom does not have. This stand-in plots each home as a "Marker: {address}" button
+// (pressed when selected; clicking it selects, as clicking a marker does) and the user as a [data-you] element, so
+// the App tests can drive selection, the panel, location and distances without a map.
+vi.mock("./components/HomesMap", () => ({
+  HomesMap: ({ homes, selectedKey, onSelect, you, distances }: HomesMapProps) => (
+    <div data-testid="homes-map">
+      {homes.map(({ listing, rank }) => (
+        <button
+          key={listing.key}
+          type="button"
+          aria-pressed={listing.key === selectedKey}
+          data-rank={rank}
+          data-distance={distances?.get(listing.key)}
+          onClick={() => onSelect(listing.key)}
+        >
+          Marker: {listing.address}
+        </button>
+      ))}
+      {you && <span data-you={`${you.latitude},${you.longitude}`} />}
+    </div>
+  ),
+}));
 
 function listing(overrides: Partial<ListingResult>): ListingResult {
   const source = overrides.source ?? "MLS_A";
@@ -81,20 +105,15 @@ function BrowserBack() {
   );
 }
 
-/**
- * Opens the search page in the given view. The default view follows the budget (List without one, Field with one), so
- * the other one is asked for explicitly in the URL.
- */
-function inView(path: string, view: "field" | "list"): string {
-  if (path !== "/" && !path.startsWith("/?")) return path;
+/** Opens the search page in the given view: the List is every search's default, so only the Map is asked for in the URL. */
+function inView(path: string, view: "map" | "list"): string {
+  if (view === "list" || (path !== "/" && !path.startsWith("/?"))) return path;
   const url = new URL(path, "http://test");
-  const hasBudget = (url.searchParams.get("targetBudget") ?? "").trim() !== "";
-  if (view === "list" && hasBudget) url.searchParams.set("view", "list");
-  if (view === "field" && !hasBudget) url.searchParams.set("view", "field");
+  url.searchParams.set("view", "map");
   return `${url.pathname}${url.search}`;
 }
 
-function renderApp(path = "/", view: "field" | "list" = "list") {
+function renderApp(path = "/", view: "map" | "list" = "list") {
   return renderInView(inView(path, view));
 }
 
@@ -176,7 +195,7 @@ describe("App", () => {
       "123 Main St, Apt 4B",
     ]);
     expect(cards().map((card) => card.querySelector(".fit-badge__value")?.textContent)).toEqual(["85% fit", "83% fit", "77% fit", "77% fit"]);
-    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
+    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
   });
 
   it("sends the typed filters, trimmed, and resets to page 1 on a new search", async () => {
@@ -196,9 +215,9 @@ describe("App", () => {
     await user.selectOptions(screen.getByLabelText("Per page"), "24");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
-    // A budget moves the search to the Field, which asks for every match in one page; the chosen size waits in the URL.
+    // A budget leaves the view alone: the List asks for the chosen page size.
     await waitFor(() =>
-      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=3&city=Reston&targetBudget=500000&pageSize=100&page=1"),
+      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=3&city=Reston&targetBudget=500000&pageSize=24&page=1"),
     );
     expect(currentLocation()).toBe("/?minBedrooms=3&city=Reston&targetBudget=500000&pageSize=24");
   });
@@ -207,7 +226,7 @@ describe("App", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([listing({})], { totalPages: 3, total: 25 }))));
 
-    // An explicit view=list keeps the List when the budget arrives.
+    // The List is every search's default, so an old link's view=list is dropped by the next search, not written again.
     renderInView("/?view=list");
     await screen.findByText("123 Main St");
     expect(currentLocation()).toBe("/?view=list");
@@ -215,11 +234,11 @@ describe("App", () => {
     await user.type(screen.getByLabelText("City"), " Springfield ");
     await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list"));
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000"));
 
     await screen.findByText("123 Main St");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&page=2&view=list"));
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&page=2"));
   });
 
   it("starts from the search in the URL: the form is filled in and that page is requested", async () => {
@@ -415,7 +434,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     await screen.findByRole("alert");
 
-    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
+    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
   });
 
   it("opens a listing from its card, and the back link returns to the same filtered results and page", async () => {
@@ -431,7 +450,7 @@ describe("App", () => {
     await user.click(within(cards()[0]).getByRole("link"));
 
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=list");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&pageSize=6&page=2");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS_A/A2?targetBudget=500000");
     expect(screen.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
     expect(screen.getByText("1 of 7")).toBeInTheDocument();
@@ -439,7 +458,7 @@ describe("App", () => {
     await user.click(screen.getByRole("link", { name: "Back to your 14 homes" }));
 
     await screen.findByRole("list", { name: "Listings" });
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=list");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
     expect(screen.getByLabelText("City")).toHaveValue("Springfield");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
@@ -479,14 +498,14 @@ describe("App", () => {
 
     await user.click(within(cards()[0]).getByRole("link", { name: "456 Oak Ave" }));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
 
     await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
     await screen.findByRole("list", { name: "Listings" });
 
     await user.click(photoLink(cards()[0]));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
   });
 
   it("does not open the listing from the click that follows a swipe, but does from the next tap", async () => {
@@ -578,12 +597,12 @@ describe("App", () => {
     await screen.findByText("9 Odd Key Rd");
 
     const link = within(cards()[0]).getByRole("link");
-    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%26b?targetBudget=500000&view=list");
+    expect(link).toHaveAttribute("href", "/listing/MLS%20A/A%202%26b?targetBudget=500000");
 
     await user.click(link);
 
     expect(await screen.findByRole("heading", { level: 1, name: "9 Odd Key Rd" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%26b?targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/listing/MLS%20A/A%202%26b?targetBudget=500000");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS%20A/A%202%26b?targetBudget=500000");
     expect(screen.getByText("MLS A · A 2&b")).toBeInTheDocument();
   });
@@ -815,7 +834,7 @@ describe("App results header, loading and empty states", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=12&page=1");
-    expect(currentLocation()).toBe("/?targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/?targetBudget=500000");
     expect(screen.getByLabelText("City")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
   });
@@ -870,7 +889,7 @@ describe("App results header, loading and empty states", () => {
 
     expect(await screen.findByText("Showing 1–7 of 7 results · Page 1 of 1")).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&targetBudget=500000&pageSize=24&page=1");
-    expect(currentLocation()).toBe("/?city=Reston&targetBudget=500000&pageSize=24&view=list");
+    expect(currentLocation()).toBe("/?city=Reston&targetBudget=500000&pageSize=24");
     expect(screen.getByLabelText("Per page")).toHaveValue("24");
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("abc");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -1272,444 +1291,424 @@ describe("App sentence, index rows and footer", () => {
 });
 
 // The same four homes with the list dates the README's walkthrough uses (A2 listed 51 days before 2026-10-23).
-const FIELD_500K = page(
-  SPRINGFIELD_500K.items.map((item, index) => ({ ...item, listedDate: ["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-03"][index] })),
+// The four Springfield homes placed around Springfield, VA, in fit order, as the Map asks for them.
+const MAP_500K = page(
+  SPRINGFIELD_500K.items.map((item, index) => ({
+    ...item,
+    latitude: [38.7791, 38.7795, 38.74, 38.7514][index],
+    longitude: [-77.1901, -77.1855, -77.199, -77.2082][index],
+  })),
+  { pageSize: 100 },
 );
-const FIELD_PATH = "/?city=Springfield&targetBudget=500000";
+const MAP_PATH = "/?city=Springfield&targetBudget=500000&view=map";
+const FIT_ADDRESSES = ["456 Oak Ave", "456 Oak Avenue", "123 Main Street, Unit 4B", "123 Main St, Apt 4B"];
 
-function homeButtons(): HTMLElement[] {
-  return within(screen.getByRole("group", { name: "Homes by fit" })).getAllByRole("button");
+/** The map's markers (the HomesMap stand-in's buttons), in the order the map was handed the homes. */
+function markers(): HTMLElement[] {
+  return within(screen.getByTestId("homes-map")).queryAllByRole("button");
 }
 
-function focusCard(): HTMLElement {
-  return screen.getByRole("region", { name: "Selected home" });
+function markerAddresses(): string[] {
+  return markers().map((marker) => (marker.textContent ?? "").replace(/^Marker: /, ""));
 }
 
-function selectedAddress(): string | null {
-  return within(focusCard()).getByRole("heading", { level: 3 }).textContent;
+function homesList(): HTMLElement {
+  return screen.getByRole("list", { name: "Homes on the map" });
 }
 
-function fieldFetch(response: SearchResponse = FIELD_500K) {
+/** The side panel's rows, in the panel's order. */
+function mapRows(): HTMLElement[] {
+  return within(homesList()).getAllByRole("listitem");
+}
+
+function rowAddresses(): Array<string | null | undefined> {
+  return mapRows().map((row) => row.querySelector(".map-row__address")?.textContent);
+}
+
+function rowRanks(): Array<string | null | undefined> {
+  return mapRows().map((row) => row.querySelector(".map-row__no")?.textContent);
+}
+
+/** A panel row's select button, by the address its name starts with. */
+function rowButton(address: string): HTMLElement {
+  return within(homesList()).getByRole("button", { name: (name) => name.startsWith(`${address}, `) });
+}
+
+function mapFetch(response: SearchResponse = MAP_500K) {
   const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.startsWith("/api/listings/MLS_") ? A2_DETAIL : response)));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
 
-function withoutBudget(response: SearchResponse): SearchResponse {
-  return { ...response, items: response.items.map((item) => ({ ...item, scoreBreakdown: { budget: null, recency: item.scoreBreakdown.recency } })) };
-}
+describe("App map view", () => {
+  it("opens in the Map when the URL says view=map, asking for every match in one page of 100 and leaving the URL as it is", async () => {
+    const fetchMock = mapFetch();
 
-/** The budget prompt is there while the first search loads too; wait for the results so the one tested is the settled one. */
-async function findBudgetPrompt(): Promise<HTMLElement> {
-  await screen.findByRole("heading", { level: 2, name: /homes? fit/ });
-  return screen.getByText("Plot homes around your budget");
-}
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2", "map");
 
-describe("App fit field", () => {
-  it("opens in the Field view and asks for every match in one page of 100, leaving the URL as the search", async () => {
-    const fetchMock = fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await waitFor(() => expect(markers()).toHaveLength(4));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
-    expect(currentLocation()).toBe(FIELD_PATH);
-    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "false");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
+    const toggle = screen.getByRole("group", { name: "View" });
+    expect(within(toggle).getAllByRole("button").map((button) => button.textContent)).toEqual(["Map", "List"]);
+    expect(within(toggle).getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { level: 2, name: "4 homes fit · sorted by fit" })).toBeInTheDocument();
+    // The Map keeps the one-row header: no layout, order or page size to choose, and no paging.
+    expect(screen.queryByRole("group", { name: "Layout" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Sort")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Per page")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Pagination" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
   });
 
-  it("names each home with its address, price, fit, gap to the budget and age, in rank order", async () => {
-    fieldFetch();
+  it("plots every home and lists the same homes beside the map by fit, each with rank, thumbnail, address and city, price and fit", async () => {
+    mapFetch();
 
-    renderApp(FIELD_PATH, "field");
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(homeButtons().map((button) => button.getAttribute("aria-label"))).toEqual([
-      "456 Oak Ave, $525,000, 85% fit, $25,000 over budget, listed 51 days ago",
-      "456 Oak Avenue, $527,500, 83% fit, $27,500 over budget, listed 50 days ago",
-      "123 Main Street, Unit 4B, $452,000, 77% fit, $48,000 under budget, listed 49 days ago",
-      "123 Main St, Apt 4B, $450,000, 77% fit, $50,000 under budget, listed 50 days ago",
-    ]);
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
+    expect(markers().map((marker) => marker.dataset.rank)).toEqual(["1", "2", "3", "4"]);
+    expect(screen.getByRole("heading", { level: 3, name: "By fit" })).toBeInTheDocument();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+    expect(rowRanks()).toEqual(["01", "02", "03", "04"]);
+    const first = within(mapRows()[0]);
+    expect(first.getByText("Springfield, VA")).toBeInTheDocument();
+    expect(first.getByText("$525,000")).toBeInTheDocument();
+    expect(first.getByText("85% fit")).toBeInTheDocument();
+    expect(first.getByRole("button", { name: "456 Oak Ave, Springfield, VA, $525,000, 85% fit" })).toBeInTheDocument();
+    expect(mapRows()[0].querySelector("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-exterior.jpg");
+    for (const row of mapRows()) expect(row.querySelector("button a, a button")).toBeNull();
+    // No distances until the user asks to be located.
+    expect(screen.queryByText(/ mi$/)).not.toBeInTheDocument();
+    expect(markers().every((marker) => marker.dataset.distance === undefined)).toBe(true);
   });
 
-  it("precedes the field with a summary naming the budget and the best fit", async () => {
-    fieldFetch();
+  it("selects from either side: a row marks itself and its marker; a marker marks its row and scrolls it into view", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
+    try {
+      mapFetch();
+      renderInView(MAP_PATH);
+      await waitFor(() => expect(markers()).toHaveLength(4));
+      expect(markers().filter((marker) => marker.getAttribute("aria-pressed") === "true")).toHaveLength(0);
+      expect(within(homesList()).queryAllByRole("button", { current: true })).toHaveLength(0);
 
-    renderApp(FIELD_PATH, "field");
+      await user.click(rowButton("123 Main Street, Unit 4B"));
+      expect(within(homesList()).getAllByRole("button", { current: true })).toEqual([rowButton("123 Main Street, Unit 4B")]);
+      expect(mapRows()[2].firstElementChild).toHaveClass("map-row--selected");
+      expect(screen.getByRole("button", { name: "Marker: 123 Main Street, Unit 4B" })).toHaveAttribute("aria-pressed", "true");
+      expect(scrollIntoView).not.toHaveBeenCalled();
 
-    expect(await screen.findByText("4 homes plotted by price against your $500,000 budget and by days listed. Best fit: 456 Oak Ave, 85%.")).toBeInTheDocument();
-  });
-
-  it("plots each home where its price and age put it, over homes right of centre and under homes left", async () => {
-    fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    const position = (button: HTMLElement) => [Number(button.style.getPropertyValue("--x")), Number(button.style.getPropertyValue("--y"))];
-    const [a2, b8, b7, a1] = homeButtons().map(position);
-    expect(a2[0]).toBeCloseTo(0.55, 6);
-    expect(a2[1]).toBeCloseTo(51 / 180, 6);
-    expect(b8[0]).toBeCloseTo(0.555, 6);
-    expect(b7[0]).toBeCloseTo(0.404, 6);
-    expect(a1[0]).toBeCloseTo(0.4, 6);
-    expect(homeButtons()[0]).toHaveClass("fit-home--over");
-    expect(homeButtons()[2]).toHaveClass("fit-home--under");
-  });
-
-  it("draws the crosshair, the three fit zones and the axis labels when there is a budget", async () => {
-    fieldFetch();
-
-    const { container } = renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(container.querySelectorAll(".fit-zone")).toHaveLength(3);
-    expect(container.querySelectorAll(".fit-target")).toHaveLength(2);
-    for (const text of ["80% fit", "60% fit", "40% fit", "your target", "← under budget", "over budget →", "listed today", "180+ days"]) {
-      expect(container.querySelector(".fit-plot__svg")).toHaveTextContent(text);
+      await user.click(screen.getByRole("button", { name: "Marker: 456 Oak Ave" }));
+      expect(within(homesList()).getAllByRole("button", { current: true })).toEqual([rowButton("456 Oak Ave")]);
+      expect(screen.getByRole("button", { name: "Marker: 456 Oak Ave" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Marker: 123 Main Street, Unit 4B" })).toHaveAttribute("aria-pressed", "false");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(mapRows()[0]);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "smooth" });
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
-    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
   });
 
-  it("selects the best fit first and shows it in the focus card with its reason and a link to the detail page", async () => {
-    fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(selectedAddress()).toBe("456 Oak Ave");
-    expect(homeButtons()[0]).toHaveClass("fit-home--selected");
-    const card = within(focusCard());
-    expect(card.getByText("$525,000")).toBeInTheDocument();
-    expect(card.getByText("85% fit")).toBeInTheDocument();
-    expect(card.getByText("$25k over · listed 51 days ago")).toBeInTheDocument();
-    expect(card.getByRole("link", { name: "Open home →" })).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
-  });
-
-  it("selects a home on hover and on focus", async () => {
+  it("under prefers-reduced-motion, a marker's row scrolls into view instantly", async () => {
     const user = userEvent.setup();
-    fieldFetch();
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true, writable: true });
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), media: query, addEventListener() {}, removeEventListener() {} }));
+    try {
+      mapFetch();
+      renderInView(MAP_PATH);
+      await waitFor(() => expect(markers()).toHaveLength(4));
 
-    renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await user.hover(homeButtons()[2]);
-    expect(selectedAddress()).toBe("123 Main Street, Unit 4B");
-    expect(homeButtons()[2]).toHaveClass("fit-home--selected");
-    expect(homeButtons()[0]).not.toHaveClass("fit-home--selected");
-
-    act(() => homeButtons()[1].focus());
-    expect(selectedAddress()).toBe("456 Oak Avenue");
+      await user.click(screen.getByRole("button", { name: "Marker: 123 Main St, Apt 4B" }));
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
-  it("walks the homes in rank order with the arrow keys, Home and End, stopping at the ends", async () => {
+  it("opens a home from its row's link with the Map search, and the detail page (mini fit field and map included) leads back to the Map", async () => {
     const user = userEvent.setup();
-    fieldFetch();
+    mapFetch();
 
-    renderApp(FIELD_PATH, "field");
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    act(() => homeButtons()[0].focus());
+    const open = screen.getByRole("link", { name: "Open home → 456 Oak Ave" });
+    expect(open).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=map");
+    await user.click(open);
 
-    const order = ["456 Oak Ave", "456 Oak Avenue", "123 Main Street, Unit 4B", "123 Main St, Apt 4B"];
-    await user.keyboard("{ArrowRight}");
-    expect(selectedAddress()).toBe(order[1]);
-    expect(homeButtons()[1]).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
-    expect(selectedAddress()).toBe(order[2]);
-    await user.keyboard("{ArrowRight}{ArrowRight}");
-    expect(selectedAddress()).toBe(order[3]);
-    expect(homeButtons()[3]).toHaveFocus();
-    await user.keyboard("{ArrowUp}");
-    expect(selectedAddress()).toBe(order[2]);
-    await user.keyboard("{ArrowLeft}");
-    expect(selectedAddress()).toBe(order[1]);
-    await user.keyboard("{End}");
-    expect(selectedAddress()).toBe(order[3]);
-    await user.keyboard("{Home}");
-    expect(selectedAddress()).toBe(order[0]);
-    await user.keyboard("{ArrowLeft}");
-    expect(selectedAddress()).toBe(order[0]);
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=map");
+    expect(document.querySelector(".mini-field")).not.toBeNull();
+    expect(screen.getByTitle("Map of 456 Oak Ave, Springfield")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: /^Back to/ }));
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    expect(currentLocation()).toBe(MAP_PATH);
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("makes every home a button in the tab order, ranked", async () => {
-    fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(homeButtons().map((button) => button.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON"]);
-    expect(homeButtons().map((button) => button.tabIndex)).toEqual([0, 0, 0, 0]);
-    expect(homeButtons()[0].getAttribute("aria-label")).toMatch(/^456 Oak Ave,/);
-  });
-
-  it("opens the detail page on Enter, and its back link returns to the Field view of the same search", async () => {
-    const user = userEvent.setup();
-    const fetchMock = fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-
-    act(() => homeButtons()[2].focus());
-    await user.keyboard("{Enter}");
-
-    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_B/B7?city=Springfield&targetBudget=500000");
-
-    await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(currentLocation()).toBe(FIELD_PATH);
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
-  });
-
-  it("opens a List-view home's detail page with view=list so the back link returns to the List", async () => {
-    const user = userEvent.setup();
-    fieldFetch(page(SPRINGFIELD_500K.items));
-
-    renderApp(FIELD_PATH);
-    await screen.findByRole("list", { name: "Listings" });
-    await user.click(within(cards()[0]).getByRole("link"));
-    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=list");
-
-    await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
-    expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
-  });
-
-  it("on touch, the first tap selects a home and the second opens it", async () => {
-    fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    const b7 = homeButtons()[2];
-
-    fireEvent.pointerDown(b7, { pointerType: "touch", pointerId: 3, isPrimary: true });
-    act(() => b7.focus());
-    fireEvent.click(b7);
-
-    expect(selectedAddress()).toBe("123 Main Street, Unit 4B");
-    expect(currentLocation()).toBe(FIELD_PATH);
-
-    fireEvent.pointerDown(b7, { pointerType: "touch", pointerId: 4, isPrimary: true });
-    fireEvent.click(b7);
-
-    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_B/B7?city=Springfield&targetBudget=500000");
-  });
-
-  it("swipes the focus card to the next and previous home by rank, but leaves the photo's own swipe alone", async () => {
-    fieldFetch();
-
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    const body = focusCard().querySelector<HTMLElement>(".focus-card__body")!;
-
-    fireEvent.pointerDown(body, { clientX: 250, clientY: 80, pointerId: 1, isPrimary: true });
-    fireEvent.pointerUp(body, { clientX: 150, clientY: 84, pointerId: 1, isPrimary: true });
-    expect(selectedAddress()).toBe("456 Oak Avenue");
-    expect(homeButtons()[1]).toHaveClass("fit-home--selected");
-
-    fireEvent.pointerDown(body, { clientX: 150, clientY: 80, pointerId: 2, isPrimary: true });
-    fireEvent.pointerUp(body, { clientX: 250, clientY: 84, pointerId: 2, isPrimary: true });
-    expect(selectedAddress()).toBe("456 Oak Ave");
-
-    const photo = focusCard().querySelector<HTMLElement>(".card-carousel")!;
-    fireEvent.pointerDown(photo, { clientX: 250, clientY: 80, pointerId: 5, isPrimary: true });
-    fireEvent.pointerUp(photo, { clientX: 150, clientY: 84, pointerId: 5, isPrimary: true });
-    expect(selectedAddress()).toBe("456 Oak Ave");
-    expect(within(focusCard()).getByRole("img")).toHaveAttribute("src", "/api/photos/MLS_A-A2-living-room.jpg");
-  });
-
-  it("without a budget shows a ghosted field and a budget prompt: no crosshair, zones, labels or homes", async () => {
-    fieldFetch(withoutBudget(FIELD_500K));
-
-    const { container } = renderApp("/", "field");
-
-    expect(await findBudgetPrompt()).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Show fit" })).toBeInTheDocument();
-    expect(container.querySelector(".fit-plot")).toHaveClass("fit-plot--ghost");
-    expect(container.querySelectorAll(".fit-ghost")).toHaveLength(5);
-    expect(container.querySelectorAll(".fit-zone")).toHaveLength(0);
-    expect(container.querySelectorAll(".fit-target")).toHaveLength(0);
-    expect(container.querySelector(".fit-plot__svg")).toHaveTextContent("");
-    expect(container.querySelectorAll(".fit-home")).toHaveLength(0);
-    expect(screen.getByText("Set a budget to compare homes.")).toBeInTheDocument();
-    expect(screen.queryByText("Add a budget to see your fit zones.")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
-  });
-
-  it("submits the prompt's budget as a re-filter: the sentence's blank fills in, the URL gains it, page 1, and the field draws", async () => {
-    const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K))));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { container } = renderApp("/?view=field&pageSize=24&page=2", "field");
-    await findBudgetPrompt();
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
-
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000");
-    await user.click(screen.getByRole("button", { name: "Show fit" }));
-
-    await waitFor(() => expect(container.querySelectorAll(".fit-zone")).toHaveLength(3));
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
-    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
-    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
-    expect(homeButtons()[0]).toHaveAttribute("aria-label", expect.stringContaining("$25,000 over budget"));
-  });
-
-  it("submits the prompt with Enter, and shows the API's complaint about a bad budget in the usual places", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockImplementation((url: string) =>
-        Promise.resolve(url.includes("targetBudget=abc") ? badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }]) : ok(withoutBudget(FIELD_500K))),
-      ),
+  it("says when more homes matched than the map plots", async () => {
+    const hundred = page(
+      Array.from({ length: 100 }, (_, index) => listing({ id: `H${index + 1}`, address: `${index + 1} Long Road` })),
+      { total: 140, pageSize: 100, totalPages: 2 },
     );
+    mapFetch(hundred);
 
-    renderApp("/", "field");
-    await findBudgetPrompt();
+    renderApp("/?targetBudget=500000", "map");
+    await waitFor(() => expect(markers()).toHaveLength(100));
 
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "abc{Enter}");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("targetBudget must be a number");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("abc");
-    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("abc");
-    expect(screen.queryByText("The results below are from your previous search.")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "140 homes fit · sorted by fit" })).toBeInTheDocument();
+    expect(screen.getByText("Showing the top 100 of 140 homes")).toBeInTheDocument();
+    expect(mapRows()).toHaveLength(100);
   });
 
-  it("reads a budget only as the API does: 1e5 is no budget, so the prompt shows and nothing is drawn at $100,000 while the search loads", async () => {
-    const response = deferred<Response>();
-    vi.stubGlobal("fetch", vi.fn().mockReturnValue(response.promise));
+  it("needs no budget: without one each home's fit is the API's recency-only score, shown as the cards show it", async () => {
+    const recencyOnly = page(
+      MAP_500K.items.map((item) => ({ ...item, relevanceScore: item.scoreBreakdown.recency, scoreBreakdown: { budget: null, recency: item.scoreBreakdown.recency } })),
+      { pageSize: 100 },
+    );
+    const fetchMock = mapFetch(recencyOnly);
 
-    const { container } = renderInView("/?view=field&targetBudget=1e5");
+    renderApp("/?city=Springfield", "map");
+    await waitFor(() => expect(markers()).toHaveLength(4));
+
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=100&page=1");
+    expect(mapRows().map((row) => row.querySelector(".fit-badge__value")?.textContent)).toEqual(["72% fit", "70% fit", "68% fit", "69% fit"]);
+    expect(screen.getByRole("button", { name: "Use my location" })).toBeInTheDocument();
+  });
+
+  it("shows a hairline box the size of the map, and no markers, while the first Map results load", async () => {
+    const gate = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(gate.promise));
+
+    const { container } = renderInView(MAP_PATH);
 
     expect(screen.getByText("Loading listings…")).toBeInTheDocument();
-    expect(screen.getByText("Plot homes around your budget")).toBeInTheDocument();
-    expect(container.querySelector(".fit-plot")).toHaveClass("fit-plot--ghost");
-    expect(container.querySelectorAll(".fit-target")).toHaveLength(0);
-    expect(document.body.innerHTML).not.toContain("100,000");
+    expect(container.querySelector(".map-skeleton")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
+    expect(container.querySelector(".card-grid, .index-list")).toBeNull();
 
-    await act(async () => response.resolve(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }])));
+    await act(async () => gate.resolve(ok(MAP_500K)));
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    expect(container.querySelector(".map-skeleton")).toBeNull();
+  });
+});
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("targetBudget must be a number");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("1e5");
-    expect(document.body.innerHTML).not.toContain("100,000");
+const YOU = { latitude: 38.7516, longitude: -77.2085 };
+const NEAREST_FIRST = ["123 Main St, Apt 4B", "123 Main Street, Unit 4B", "456 Oak Ave", "456 Oak Avenue"];
+
+type GetCurrentPosition = (success: PositionCallback, failure?: PositionErrorCallback | null, options?: PositionOptions) => void;
+
+/** Puts a geolocation API on navigator (jsdom has none) whose getCurrentPosition does what `answer` does. */
+function stubGeolocation(answer: GetCurrentPosition) {
+  const getCurrentPosition = vi.fn(answer);
+  Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition, watchPosition: vi.fn(), clearWatch: vi.fn() }, configurable: true });
+  return getCurrentPosition;
+}
+
+const located: GetCurrentPosition = (success) =>
+  success({ coords: { ...YOU, accuracy: 1200, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() } as unknown as GeolocationPosition);
+
+function locateButton(): HTMLElement {
+  return screen.getByRole("button", { name: "Use my location" });
+}
+
+/** The location control's status line (the test's own LocationProbe is an <output>, a status too). */
+function locationStatus(): HTMLElement {
+  return within(locateButton().closest<HTMLElement>(".map-locate")!).getByRole("status");
+}
+
+describe("App map location", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "geolocation");
+    Reflect.deleteProperty(window, "isSecureContext");
   });
 
-  it("empties the budget prompt once a budget lands, so it is blank when the Field is without one again; a rejected budget stays to be corrected", async () => {
+  it("asks the browser only when Use my location is clicked, for a coarse fix up to a minute old within 10 seconds", async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      const budget = new URL(url, "http://localhost").searchParams.get("targetBudget");
-      if (budget === "abc") return Promise.resolve(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }]));
-      return Promise.resolve(ok(budget ? FIELD_500K : withoutBudget(FIELD_500K)));
-    });
-    vi.stubGlobal("fetch", fetchMock);
+    const getCurrentPosition = stubGeolocation(() => {});
+    mapFetch();
 
-    const { container } = renderInView("/?view=field");
-    await findBudgetPrompt();
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000");
-    await user.click(screen.getByRole("button", { name: "Show fit" }));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(currentLocation()).toBe("/?targetBudget=500000");
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(locateButton()).toBeEnabled();
+    expect(locationStatus()).toBeEmptyDOMElement();
 
-    // Browser Back to the Field without a budget: the prompt is back, as blank as the sentence's budget.
-    await user.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(container.querySelectorAll(".fit-home")).toHaveLength(0));
-    await settled();
-    expect(currentLocation()).toBe("/?view=field");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
-    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("");
+    await user.click(locateButton());
 
-    // The same after the sentence's ×, which returns to the List (the default without a budget); the Field then asks afresh.
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000{Enter}");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
-    await screen.findByRole("list", { name: "Listings" });
-    await user.click(screen.getByRole("button", { name: "Field" }));
-    await settled();
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
-    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("");
-
-    // A rejected budget leaves the Field without one, so its text stays in the prompt to be corrected.
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "abc{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("targetBudget must be a number");
-    expect(screen.getByRole("textbox", { name: "Budget to plot around" })).toHaveValue("abc");
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(getCurrentPosition.mock.calls[0][2]).toEqual({ enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+    expect(locationStatus()).toHaveTextContent("Finding you…");
+    expect(locateButton()).toBeDisabled();
+    expect(document.querySelector("[data-you]")).toBeNull();
   });
 
-  it("does not pulse the crosshair when the field opens with a budget already set", async () => {
-    fieldFetch();
-
-    const { container } = renderApp(FIELD_PATH, "field");
-
-    await waitFor(() => expect(container.querySelectorAll(".fit-zone")).toHaveLength(3));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
-  });
-
-  it("keeps a home's button when results change, so it can glide, and drops the ones that left", async () => {
+  it("once located: the You dot, a distance on every row and for every marker, rows nearest first; Forget undoes all of it", async () => {
     const user = userEvent.setup();
-    const narrowed = page([FIELD_500K.items[0]]);
-    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("minBedrooms=3") ? narrowed : FIELD_500K)));
-    vi.stubGlobal("fetch", fetchMock);
+    stubGeolocation(located);
+    mapFetch();
 
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    const a2 = homeButtons()[0];
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(locateButton());
 
-    await user.type(screen.getByLabelText("Min bedrooms"), "3");
+    expect(locationStatus()).toHaveTextContent("Distances from your location");
+    expect(document.querySelector("[data-you]")).toHaveAttribute("data-you", "38.7516,-77.2085");
+    expect(screen.getByRole("heading", { level: 3, name: "Nearest first" })).toBeInTheDocument();
+    expect(rowAddresses()).toEqual(NEAREST_FIRST);
+    // One decimal; the home a few yards away reads 0.1 mi, never 0.0.
+    expect(mapRows().map((row) => row.querySelector(".map-row__distance")?.textContent)).toEqual(["0.1 mi", "1.0 mi", "2.1 mi", "2.3 mi"]);
+    // Each row keeps its fit rank; only the order changes.
+    expect(rowRanks()).toEqual(["04", "03", "01", "02"]);
+    expect(rowButton("123 Main St, Apt 4B")).toHaveAccessibleName("123 Main St, Apt 4B, Springfield, VA, $450,000, 77% fit, 0.1 mi");
+    // The map is handed the same distances for its popups, and keeps the homes in fit order.
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
+    expect(markers().map((marker) => Number(marker.dataset.distance).toFixed(1))).toEqual(["2.1", "2.3", "1.0", "0.0"]);
+
+    await user.click(screen.getByRole("button", { name: "Forget" }));
+
+    expect(document.querySelector("[data-you]")).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "By fit" })).toBeInTheDocument();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+    expect(screen.queryByText(/ mi$/)).not.toBeInTheDocument();
+    expect(markers().every((marker) => marker.dataset.distance === undefined)).toBe(true);
+    expect(locationStatus()).toBeEmptyDOMElement();
+    expect(screen.queryByRole("button", { name: "Forget" })).not.toBeInTheDocument();
+    expect(locateButton()).toHaveFocus();
+  });
+
+  it.each([
+    ["declined (code 1)", 1, "Location access was declined. Allow it in the browser to see distances."],
+    ["unavailable (code 2)", 2, "Your browser could not find your location."],
+    ["timed out (code 3)", 3, "Your browser could not find your location."],
+  ])("when the position is %s: says so, can be asked again, and leaves the map usable", async (_case, code, message) => {
+    const user = userEvent.setup();
+    const getCurrentPosition = stubGeolocation((_success, failure) => failure?.({ code, message: "" } as unknown as GeolocationPositionError));
+    mapFetch();
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(locateButton());
+
+    expect(locationStatus()).toHaveTextContent(message);
+    expect(locateButton()).toBeEnabled();
+    expect(document.querySelector("[data-you]")).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "By fit" })).toBeInTheDocument();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+    expect(screen.queryByText(/ mi$/)).not.toBeInTheDocument();
+
+    await user.click(rowButton("456 Oak Avenue"));
+    expect(rowButton("456 Oak Avenue")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Marker: 456 Oak Avenue" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(locateButton());
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the browser has no geolocation API", () => null],
+    [
+      "the page is not a secure context",
+      () => {
+        const getCurrentPosition = stubGeolocation(located);
+        Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+        return getCurrentPosition;
+      },
+    ],
+  ])("when %s: says the browser could not find the location and disables the button", async (_case, arrange) => {
+    const user = userEvent.setup();
+    const getCurrentPosition = arrange();
+    mapFetch();
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+
+    expect(locationStatus()).toHaveTextContent("Your browser could not find your location.");
+    expect(locateButton()).toBeDisabled();
+    await user.click(locateButton());
+    if (getCurrentPosition) expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+  });
+
+  it("never puts the position in a request, the URL, a history entry or storage; keeps it through a new search and a switch of view, and drops it once the search page is left", async () => {
+    const user = userEvent.setup();
+    stubGeolocation(located);
+    const fetchMock = mapFetch();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const entries: string[] = [];
+    function HistoryRecorder() {
+      const location = useLocation();
+      useEffect(() => {
+        entries.push(`${location.pathname}${location.search}${location.hash} ${JSON.stringify(location.state)}`);
+      }, [location]);
+      return null;
+    }
+
+    render(
+      <MemoryRouter initialEntries={[MAP_PATH]}>
+        <App />
+        <HistoryRecorder />
+        <LocationProbe />
+        <BrowserBack />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(locateButton());
+    expect(document.querySelector("[data-you]")).not.toBeNull();
+
+    // A new search keeps it: the position is the user's, not the search's.
+    await user.type(screen.getByLabelText("Min bedrooms"), "2");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?minBedrooms=2&city=Springfield&targetBudget=500000&view=map"));
+    await settled();
+    expect(document.querySelector("[data-you]")).toHaveAttribute("data-you", "38.7516,-77.2085");
+    expect(rowAddresses()).toEqual(NEAREST_FIRST);
 
-    await waitFor(() => expect(homeButtons()).toHaveLength(1));
-    expect(homeButtons()[0]).toBe(a2);
-  });
+    // So does a switch to the List and back.
+    await user.click(screen.getByRole("button", { name: "List" }));
+    await screen.findByRole("list", { name: "Listings" });
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    expect(locationStatus()).toHaveTextContent("Distances from your location");
+    expect(rowAddresses()).toEqual(NEAREST_FIRST);
 
-  it("says when more homes matched than the field plots", async () => {
-    fieldFetch(page(FIELD_500K.items, { total: 140, pageSize: 100, totalPages: 2 }));
+    // Opening a home leaves the search page; back on it, the position is gone until it is asked for again.
+    await user.click(screen.getByRole("link", { name: "Open home → 456 Oak Ave" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await settled();
+    expect(document.querySelector("[data-you]")).toBeNull();
+    expect(locationStatus()).toBeEmptyDOMElement();
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
 
-    renderApp(FIELD_PATH, "field");
-
-    expect(await screen.findByText("Showing the top 100 of 140 homes")).toBeInTheDocument();
-    expect(screen.getByText(/4 of 140 homes plotted/)).toBeInTheDocument();
-  });
-
-  it("shows the empty state, not an empty field, when nothing matches", async () => {
-    fieldFetch(page([]));
-
-    renderApp("/?city=Nowhere", "field");
-
-    expect(await screen.findByText("No homes in Nowhere fit yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
-  });
-
-  it("shows the axes and zones at once while the first results load, then the homes", async () => {
-    const pending = deferred<Response>();
-    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending.promise));
-
-    const { container } = renderApp(FIELD_PATH, "field");
-
-    expect(container.querySelectorAll(".fit-zone")).toHaveLength(3);
-    expect(screen.queryAllByRole("button", { name: /% fit,/ })).toHaveLength(0);
-
-    await act(async () => pending.resolve(ok(FIELD_500K)));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    const requests = fetchMock.mock.calls.map(([url, init]) => `${String(url)} ${JSON.stringify(init ?? {})}`);
+    expect(requests.length).toBeGreaterThanOrEqual(5);
+    expect(entries.length).toBeGreaterThanOrEqual(5);
+    for (const text of [...requests, ...entries]) {
+      expect(text).not.toContain("38.7516");
+      expect(text).not.toContain("77.2085");
+    }
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    setItem.mockRestore();
   });
 });
 
 describe("App view toggle", () => {
-  it("switches to the paged List without touching the typed form, writing view=list and requesting the URL's paging", async () => {
+  it("switches the Map to the paged List without touching the typed form, dropping view=map and asking for the URL's paging", async () => {
     const user = userEvent.setup();
-    const fetchMock = fieldFetch();
+    const fetchMock = mapFetch();
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2", "map");
+    await waitFor(() => expect(markers()).toHaveLength(4));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
 
     await user.type(screen.getByLabelText("City"), "x");
@@ -1717,41 +1716,43 @@ describe("App view toggle", () => {
 
     await screen.findByRole("list", { name: "Listings" });
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=list");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
     expect(screen.getByLabelText("City")).toHaveValue("Springfieldx");
     expect(screen.getByLabelText("Per page")).toHaveValue("6");
   });
 
-  it("switches back to the Field with a single page of 100 and returns to List with the same paging", async () => {
+  it("switches the List to the Map with a single page of 100, writing view=map, and back to the List with the same paging", async () => {
     const user = userEvent.setup();
-    const fetchMock = fieldFetch(page(FIELD_500K.items, { total: 14, totalPages: 3, page: 2, pageSize: 5 }));
+    const fetchMock = mapFetch(page(MAP_500K.items, { total: 14, totalPages: 3, page: 2, pageSize: 5 }));
 
     renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
     await screen.findByRole("list", { name: "Listings" });
 
-    await user.click(screen.getByRole("button", { name: "Field" }));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    await waitFor(() => expect(markers()).toHaveLength(4));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
 
     await user.click(screen.getByRole("button", { name: "List" }));
     await screen.findByRole("list", { name: "Listings" });
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
     const perPage = screen.getByLabelText<HTMLSelectElement>("Per page");
     expect(perPage).toHaveValue("6");
     expect(Array.from(perPage.options).map((option) => option.value)).not.toContain("100");
   });
 
-  it("never offers 100 in Per page, even after a filter is cleared from the Field view", async () => {
+  it("never offers 100 in Per page, even after a filter is cleared from the Map", async () => {
     const user = userEvent.setup();
-    const fetchMock = fieldFetch();
+    const fetchMock = mapFetch();
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=24", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    renderApp("/?city=Springfield&targetBudget=500000&pageSize=24", "map");
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
     await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1"));
-    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24");
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24&view=map");
 
     await user.click(screen.getByRole("button", { name: "List" }));
     await screen.findByRole("list", { name: "Listings" });
@@ -1759,141 +1760,31 @@ describe("App view toggle", () => {
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=24&page=1");
   });
 
-  it("round-trips view=list through the URL and keeps the List's Sort and Per page", async () => {
-    fieldFetch();
+  it("opens the List, with its Sort and Per page, for a search with a budget too, and no paging for a single page", async () => {
+    mapFetch(SPRINGFIELD_500K);
 
-    renderApp("/?view=list");
+    renderApp("/?city=Springfield&targetBudget=500000");
 
     expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Sort")).toBeInTheDocument();
     expect(screen.getByLabelText("Per page")).toBeInTheDocument();
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
     // One page of results has nowhere to page to, so Previous / Next stay out of the way.
     expect(screen.queryByRole("navigation", { name: "Pagination" })).not.toBeInTheDocument();
   });
 
-  it("keeps the view when the search changes", async () => {
+  it("keeps the Map when the search changes", async () => {
     const user = userEvent.setup();
-    fieldFetch();
+    const fetchMock = mapFetch();
 
-    renderApp("/?view=list");
-    await screen.findByRole("list", { name: "Listings" });
+    renderApp("/", "map");
+    await waitFor(() => expect(markers()).toHaveLength(4));
     await user.type(screen.getByLabelText("City"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Reston"));
-  });
-});
-
-describe("App fit field motion", () => {
-  function stubAnimate() {
-    const animate = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
-    return animate;
-  }
-
-  afterEach(() => {
-    delete (HTMLElement.prototype as { animate?: unknown }).animate;
-  });
-
-  async function setBudgetOnField() {
-    const user = userEvent.setup();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K)))),
-    );
-    renderApp("/", "field");
-    await findBudgetPrompt();
-    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument());
-  }
-
-  async function changeBudget(text: string) {
-    const user = userEvent.setup();
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.type(screen.getByLabelText("Target budget (USD)"), text);
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-  }
-
-  it("fades the homes in when they first arrive and glides them to their new places when results change", async () => {
-    const animate = stubAnimate();
-
-    await setBudgetOnField();
-    await changeBudget("450000");
-    await waitFor(() => expect(animate.mock.calls.filter(([frames]) => "transform" in frames[0]).length).toBeGreaterThan(0));
-
-    const fades = animate.mock.calls.filter(([frames]) => "opacity" in frames[0]);
-    const glides = animate.mock.calls.filter(([frames]) => "transform" in frames[0]);
-    expect(fades).toHaveLength(4);
-    expect(glides.length).toBeGreaterThan(0);
-    expect(glides[0][1]).toMatchObject({ duration: 400 });
-    expect(glides[0][0][0].transform).toMatch(/^translate\(/);
-    expect(glides[0][0][0].transform).not.toBe(glides[0][0][1].transform);
-  });
-
-  it("does not glide or fade under prefers-reduced-motion", async () => {
-    const animate = stubAnimate();
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), media: query, addEventListener() {}, removeEventListener() {} }));
-
-    await setBudgetOnField();
-    await changeBudget("450000");
-    // Only the 450000 results name 123 Main St as on budget; the 500000 Field already had homes plotted.
-    await screen.findByRole("button", { name: /123 Main St.*on budget/ });
-
-    expect(animate).not.toHaveBeenCalled();
-  });
-  it("restarts a glide that is still running from where the home is on screen, cancelling the old one", async () => {
-    const running = new Set<Element>();
-    const glides: Array<{ element: HTMLElement; from: string; cancel: ReturnType<typeof vi.fn> }> = [];
-    Object.defineProperty(HTMLElement.prototype, "animate", {
-      configurable: true,
-      writable: true,
-      value: function (this: HTMLElement, frames: Keyframe[]) {
-        if (!("transform" in frames[0])) return { cancel() {}, onfinish: null };
-        const cancel = vi.fn(() => running.delete(this));
-        running.add(this);
-        glides.push({ element: this, from: String(frames[0].transform), cancel });
-        return { cancel, onfinish: null };
-      },
-    });
-    // Mid-glide, a home is drawn 7 px right of and 3 px below the place its button is given.
-    const measure = Element.prototype.getBoundingClientRect;
-    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      if (!running.has(this)) return measure.call(this);
-      return { left: 7, top: 3, right: 7, bottom: 3, x: 7, y: 3, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
-    });
-    try {
-      // The plot keeps its 640 x 427 fallback size here: 532 x 361 px inside the margins (96 px left for the age labels).
-      const place = (button: Element): [number, number] => {
-        const style = (button as HTMLElement).style;
-        return [
-          Number(style.getPropertyValue("--x")) * 532 + parseFloat(style.getPropertyValue("--nx")),
-          Number(style.getPropertyValue("--y")) * 361 + parseFloat(style.getPropertyValue("--ny")),
-        ];
-      };
-
-      await setBudgetOnField();
-      await changeBudget("450000");
-      await waitFor(() => expect(glides.length).toBeGreaterThan(0));
-      const first = [...glides];
-      const before = new Map(homeButtons().map((button) => [button, place(button)]));
-
-      // A new budget lands while those glides still run.
-      await changeBudget("420000");
-      await waitFor(() => expect(glides.length).toBeGreaterThan(first.length));
-
-      for (const glide of first) expect(glide.cancel).toHaveBeenCalledTimes(1);
-      for (const glide of glides.slice(first.length)) {
-        const [x0, y0] = before.get(glide.element)!;
-        const [x1, y1] = place(glide.element);
-        const [, fromX, fromY] = /^translate\((-?[\d.]+)px, (-?[\d.]+)px\)$/.exec(glide.from)!.map(Number);
-        expect(fromX).toBeCloseTo(x0 + 7 - x1, 0);
-        expect(fromY).toBeCloseTo(y0 + 3 - y1, 0);
-      }
-    } finally {
-      rect.mockRestore();
-    }
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Reston&view=map"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=100&page=1");
   });
 });
 
@@ -1912,7 +1803,7 @@ function rowText(selector: string): Array<string | null | undefined> {
 const RESTON_2_TO_7 = ["2 Reston Pkwy", "3 Reston Pkwy", "4 Reston Pkwy", "5 Reston Pkwy", "6 Reston Pkwy", "7 Reston Pkwy"];
 
 describe("App view switch whose request fails", () => {
-  it.each(FAILURES)("Field to List, when %s: the List shows its page cut from the plotted homes, with the note, and no skeleton", async (_case, failure, message) => {
+  it.each(FAILURES)("Map to List, when %s: the List shows its page cut from the plotted homes, with the note, and no skeleton", async (_case, failure, message) => {
     const user = userEvent.setup();
     const gate = deferred<void>();
     const fetchMock = vi
@@ -1922,9 +1813,8 @@ describe("App view switch whose request fails", () => {
       .mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    // The budget keeps the Field the default view; without one the Field is only a budget prompt.
-    const { container } = renderApp("/?targetBudget=500000&pageSize=6&page=2", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    const { container } = renderApp("/?targetBudget=500000&pageSize=6&page=2", "map");
+    await waitFor(() => expect(markers()).toHaveLength(12));
 
     await user.click(screen.getByRole("button", { name: "List" }));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=6&page=2");
@@ -1939,7 +1829,7 @@ describe("App view switch whose request fails", () => {
     expect(alert).toHaveTextContent(message);
     expect(alert).toHaveTextContent(PREVIOUS_NOTE);
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=6&page=2&view=list");
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=6&page=2");
     expect(rowText(".listing-card__address")).toEqual(RESTON_2_TO_7);
     expect(rowText(".listing-card__rank")).toEqual(["07", "08", "09", "10", "11", "12"]);
     expect(screen.getByText("Showing 7–12 of 12 results · Page 2 of 2")).toBeInTheDocument();
@@ -1947,13 +1837,13 @@ describe("App view switch whose request fails", () => {
     expect(container.querySelector(".card-grid[aria-hidden]")).toBeNull();
     expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument();
 
-    // Previous / Next page from that page, not from the Field's single page.
+    // Previous / Next page from that page, not from the Map's single page.
     await user.click(screen.getByRole("button", { name: "Previous" }));
     await screen.findByText("Showing 1–6 of 12 results · Page 1 of 2");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=6&page=1");
   });
 
-  it.each(FAILURES)("List to Field, when %s: the field plots the List page's homes and says how many and which, with the note", async (_case, failure, message) => {
+  it.each(FAILURES)("List to Map, when %s: the map plots the List page's homes and says how many and which, with the note", async (_case, failure, message) => {
     const user = userEvent.setup();
     const gate = deferred<void>();
     const fetchMock = vi
@@ -1962,47 +1852,46 @@ describe("App view switch whose request fails", () => {
       .mockImplementationOnce(() => gate.promise.then(failure));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderApp("/?targetBudget=500000&pageSize=6&page=2&view=list");
+    const { container } = renderApp("/?targetBudget=500000&pageSize=6&page=2");
     await screen.findByText("2 Reston Pkwy");
 
-    await user.click(screen.getByRole("button", { name: "Field" }));
+    await user.click(screen.getByRole("button", { name: "Map" }));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
-    // While the Field's own request loads, the plot is empty: a List page is never passed off as every match.
-    expect(screen.queryAllByRole("button", { name: /% fit,/ })).toHaveLength(0);
+    // While the Map's own request loads nothing is plotted: a List page is never passed off as every match.
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
+    expect(container.querySelector(".map-skeleton")).not.toBeNull();
 
     await act(async () => gate.resolve());
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(message);
     expect(alert).toHaveTextContent(PREVIOUS_NOTE);
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(homeButtons().map((button) => button.getAttribute("aria-label")?.split(",")[0])).toEqual(RESTON_2_TO_7);
-    expect(selectedAddress()).toBe("2 Reston Pkwy");
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=6&page=2&view=map");
+    expect(markerAddresses()).toEqual(RESTON_2_TO_7);
+    expect(rowAddresses()).toEqual(RESTON_2_TO_7);
+    expect(rowRanks()).toEqual(["07", "08", "09", "10", "11", "12"]);
     expect(screen.getByText("Showing the 6 homes from your previous search, ranked 7–12 of 12")).toBeInTheDocument();
-    expect(
-      screen.getByText("Showing the 6 homes from your previous search, ranked 7–12 of 12, plotted by price against your $500,000 budget and by days listed. Best fit shown: 2 Reston Pkwy, 77%."),
-    ).toBeInTheDocument();
+    expect(container.querySelector(".map-skeleton")).toBeNull();
     expect(container.querySelector(".card-grid[aria-hidden]")).toBeNull();
     expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument();
   });
 
-  it("List to Field with every match on the List page: says it shows the homes from the previous search, not that they were plotted afresh", async () => {
+  it("List to Map with every match on the List page: says it shows the homes from the previous search", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockRejectedValueOnce(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(page(MAP_500K.items))).mockRejectedValueOnce(new TypeError("Failed to fetch")));
 
-    renderApp(FIELD_PATH);
+    renderApp("/?city=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
-    await user.click(screen.getByRole("button", { name: "Field" }));
+    await user.click(screen.getByRole("button", { name: "Map" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
     expect(screen.getByText("Showing the 4 homes from your previous search")).toBeInTheDocument();
-    expect(
-      screen.getByText("Showing the 4 homes from your previous search, plotted by price against your $500,000 budget and by days listed. Best fit: 456 Oak Ave, 85%."),
-    ).toBeInTheDocument();
   });
 
-  it("Field to List on a page past the 100 plotted homes, when the request fails: says the page could not be loaded and offers page 1, with no note", async () => {
+  it("Map to List on a page past the 100 plotted homes, when the request fails: says the page could not be loaded and offers page 1, with no note", async () => {
     const user = userEvent.setup();
     const hundred = page(
       Array.from({ length: 100 }, (_, index) => listing({ id: `H${index + 1}`, address: `${index + 1} Long Road` })),
@@ -2015,8 +1904,8 @@ describe("App view switch whose request fails", () => {
       .mockResolvedValueOnce(ok(page(hundred.items.slice(0, 48), { total: 140, pageSize: 48, totalPages: 3 })));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderApp("/?targetBudget=500000&pageSize=48&page=3", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(100));
+    const { container } = renderApp("/?targetBudget=500000&pageSize=48&page=3", "map");
+    await waitFor(() => expect(markers()).toHaveLength(100));
 
     await user.click(screen.getByRole("button", { name: "List" }));
 
@@ -2030,23 +1919,23 @@ describe("App view switch whose request fails", () => {
     await user.click(screen.getByRole("button", { name: "Go to page 1" }));
     await screen.findByText("Showing 1–48 of 140 results · Page 1 of 3");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=48&page=1");
-    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=48&view=list");
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=48");
   });
 });
 
-describe("App fit field through errors, stale responses and empty results", () => {
+describe("App map through errors, stale responses and empty results", () => {
   it("keeps the plotted homes on screen when a search is rejected, marks the blank and says so", async () => {
     const user = userEvent.setup();
     vi.stubGlobal(
       "fetch",
       vi
         .fn()
-        .mockResolvedValueOnce(ok(FIELD_500K))
+        .mockResolvedValueOnce(ok(MAP_500K))
         .mockResolvedValueOnce(badRequest([{ field: "minPrice", message: "minPrice must be a number" }])),
     );
 
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
     await user.type(screen.getByLabelText("Min price (USD)"), "abc");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
@@ -2055,26 +1944,49 @@ describe("App fit field through errors, stale responses and empty results", () =
     expect(alert).toHaveTextContent("minPrice must be a number");
     expect(alert).toHaveTextContent(PREVIOUS_NOTE);
     expect(screen.getByLabelText("Min price (USD)")).toHaveAttribute("aria-invalid", "true");
-    expect(homeButtons()).toHaveLength(4);
-    expect(selectedAddress()).toBe("456 Oak Ave");
-    expect(screen.getByText(/^4 homes plotted by price against your \$500,000 budget/)).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Homes by fit" }).closest(".fit-plot")).not.toHaveClass("fit-plot--busy");
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
+    expect(homesList()).not.toHaveClass("map-view__list--busy");
+  });
+
+  it("keeps the plotted homes, the panel dimmed, while a later search is in flight; the new homes then replace them and drop a selection they do not hold", async () => {
+    const user = userEvent.setup();
+    const later = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(MAP_500K)).mockReturnValueOnce(later.promise));
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(rowButton("456 Oak Avenue"));
+    await user.clear(screen.getByLabelText("City"));
+    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    expect(screen.getByText("Loading listings…")).toBeInTheDocument();
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
+    expect(homesList()).toHaveClass("map-view__list--busy");
+
+    await act(async () => later.resolve(ok(page([listing({ source: "MLS_C", id: "C1", address: "1 Reston Pkwy", city: "Reston" })], { pageSize: 100 }))));
+
+    await waitFor(() => expect(markerAddresses()).toEqual(["1 Reston Pkwy"]));
+    expect(homesList()).not.toHaveClass("map-view__list--busy");
+    expect(within(homesList()).queryAllByRole("button", { current: true })).toHaveLength(0);
+    expect(markers()[0]).toHaveAttribute("aria-pressed", "false");
   });
 
   it("keeps the plotted homes on screen when a later request fails, and says so", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockRejectedValueOnce(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(MAP_500K)).mockRejectedValueOnce(new TypeError("Failed to fetch")));
 
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/backend is running/);
     expect(alert).toHaveTextContent(PREVIOUS_NOTE);
-    expect(homeButtons()).toHaveLength(4);
-    expect(selectedAddress()).toBe("456 Oak Ave");
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
+    expect(rowAddresses()).toEqual(FIT_ADDRESSES);
   });
 
   it("ignores a stale response that arrives after a newer search", async () => {
@@ -2084,70 +1996,68 @@ describe("App fit field through errors, stale responses and empty results", () =
     const fetchMock = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?targetBudget=500000", "field");
+    renderApp("/?targetBudget=500000", "map");
     await user.type(screen.getByLabelText("City"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&targetBudget=500000&pageSize=100&page=1");
 
     second.resolve(ok(page([listing({ address: "Newer result" })], { pageSize: 100 })));
-    await waitFor(() => expect(homeButtons()).toHaveLength(1));
-    expect(selectedAddress()).toBe("Newer result");
+    await waitFor(() => expect(markerAddresses()).toEqual(["Newer result"]));
 
     // act() returns only once React has drained the response chain, so the stale result has had every chance to render.
     await act(async () =>
       first.resolve(ok(page([listing({ id: "S1", address: "Stale result" }), listing({ id: "S2", address: "Stale two" })], { pageSize: 100 }))),
     );
-    expect(homeButtons()).toHaveLength(1);
-    expect(selectedAddress()).toBe("Newer result");
-    expect(screen.queryByRole("button", { name: /^Stale/ })).not.toBeInTheDocument();
+    expect(markerAddresses()).toEqual(["Newer result"]);
+    expect(rowAddresses()).toEqual(["Newer result"]);
+    expect(screen.queryByText(/^Stale/)).not.toBeInTheDocument();
   });
 
-  it("Clear city from the Field's empty state searches again in the Field and keeps the List's page size in the URL", async () => {
+  it("Clear city from the Map's empty state searches again in the Map and keeps the List's page size in the URL", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Nowhere&targetBudget=500000&pageSize=24", "field");
+    renderApp("/?city=Nowhere&targetBudget=500000&pageSize=24", "map");
 
     expect(await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Nowhere&targetBudget=500000&pageSize=100&page=1");
     expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]);
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear city" }));
 
-    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    await waitFor(() => expect(markers()).toHaveLength(12));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
-    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24");
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24&view=map");
     expect(screen.getByLabelText("City")).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("Reset all filters from an explicit Field's empty state starts over: every filter and the view=field go, and the List opens with the page size kept", async () => {
+  it("Reset all filters from the Map's empty state starts over: every filter and view=map go, and the List opens with the page size kept", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderInView("/?city=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&view=field");
+    renderInView("/?city=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&view=map");
     await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." });
     expect(emptyStateButtons()).toEqual(["Clear city", "Clear keyword", "Reset all filters"]);
 
     await user.click(screen.getByRole("button", { name: "Reset all filters" }));
 
-    // Like Clear, it starts over, so the new search opens in its own default view: the List, with no budget.
     expect(currentLocation()).toBe("/?pageSize=24");
     await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=24&page=1");
     expect(cards()).toHaveLength(12);
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
     expect(screen.getByLabelText("City")).toHaveValue("");
     expect(screen.getByLabelText("Keyword in description")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Per page")).toHaveValue("24");
   });
 
-  it("Clear from an explicit Field without a budget starts over in the List: the URL is / and every home shows once the response lands", async () => {
+  it("Clear from the Map starts over in the List at once: the URL is / and every home shows once the response lands", async () => {
     const user = userEvent.setup();
     const gate = deferred<void>();
     const fetchMock = vi
@@ -2156,30 +2066,28 @@ describe("App fit field through errors, stale responses and empty results", () =
       .mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url)));
     vi.stubGlobal("fetch", fetchMock);
 
-    renderInView("/?view=field");
-    await findBudgetPrompt();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=100&page=1");
+    renderInView("/?city=Reston&view=map");
+    await waitFor(() => expect(markers()).toHaveLength(7));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=100&page=1");
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
 
     expect(currentLocation()).toBe("/");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1");
-    // The List is the empty search's default, so (like any default-driven change) it waits for the response.
-    expect(screen.getByText("Plot homes around your budget")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
 
     await act(async () => gate.resolve());
 
     expect(await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1")).toBeInTheDocument();
     expect(cards()).toHaveLength(12);
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
     expect(currentLocation()).toBe("/");
   });
 
   it.each([
-    ["/?city=Nowhere&targetBudget=500000&view=list", "/?targetBudget=500000&view=list", "/api/listings?targetBudget=500000&pageSize=12&page=1"],
-    ["/?city=Nowhere&view=field", "/?view=field", "/api/listings?pageSize=100&page=1"],
-  ])("Clear city from %s keeps the explicit view", async (path, expected, request) => {
+    ["/?city=Nowhere&targetBudget=500000", "/?targetBudget=500000", "/api/listings?targetBudget=500000&pageSize=12&page=1", "List"],
+    ["/?city=Nowhere&view=map", "/?view=map", "/api/listings?pageSize=100&page=1", "Map"],
+  ])("Clear city from %s keeps the view", async (path, expected, request, view) => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
@@ -2192,25 +2100,25 @@ describe("App fit field through errors, stale responses and empty results", () =
     expect(currentLocation()).toBe(expected);
     await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
     expect(lastRequestUrl(fetchMock)).toBe(request);
-    expect(screen.getByRole("button", { name: path.includes("view=list") ? "List" : "Field" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: view })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("a × in the Field rewrites the form from the search on screen and searches page 1; switching view then keeps the typed form", async () => {
+  it("a × in the Map rewrites the form from the search on screen and searches page 1; switching view then keeps the typed form", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    // view=field is asked for explicitly, so it survives the budget going away (the default Field would return to the List).
-    renderInView("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    renderInView("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
     // Typed but not searched: a × re-filters the search on screen, so this is dropped.
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
 
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=100&page=1"));
-    expect(currentLocation()).toBe("/?city=Springfield&pageSize=6&view=field");
-    expect(await findBudgetPrompt()).toBeInTheDocument();
+    expect(currentLocation()).toBe("/?city=Springfield&pageSize=6&view=map");
+    await settled();
+    expect(markers()).toHaveLength(4);
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
     expect(screen.getByLabelText("City")).toHaveValue("Springfield");
@@ -2229,7 +2137,7 @@ describe("App fit field through errors, stale responses and empty results", () =
 const SAMPLE_PAGE = page([...SPRINGFIELD_500K.items]);
 
 describe("App list-first default and the Grid / Rows switch", () => {
-  it("opens the unfiltered search as the List grid, asking for 12 per page, with Grid pressed and no Field", async () => {
+  it("opens the unfiltered search as the List grid, asking for 12 per page, with Grid pressed and no map", async () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(SAMPLE_PAGE));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -2241,7 +2149,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     expect(within(screen.getByRole("group", { name: "Layout" })).getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelector(".card-grid")).not.toBeNull();
     expect(container.querySelector(".index-list")).toBeNull();
-    expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Per page")).toHaveValue("12");
     expect(within(screen.getByLabelText("Per page")).getAllByRole("option").map((option) => option.textContent)).toEqual(["6", "12", "24", "48"]);
     expect(currentLocation()).toBe("/");
@@ -2250,7 +2158,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
   it("numbers each card, links the whole card through the address, and keeps a button out of every link", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    renderInView("/?city=Springfield&targetBudget=500000&view=list");
+    renderInView("/?city=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     expect(cards().map((card) => card.querySelector(".listing-card__rank")?.textContent)).toEqual(["01", "02", "03", "04"]);
@@ -2262,41 +2170,38 @@ describe("App list-first default and the Grid / Rows switch", () => {
     }
   });
 
-  it("a budget typed into the sentence and submitted with Enter moves to the Field without writing a view", async () => {
+  it("a budget typed into the sentence and submitted with Enter keeps the List and writes no view", async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : SAMPLE_PAGE)));
+    const fetchMock = vi.fn().mockResolvedValue(ok(SAMPLE_PAGE));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderInView("/");
+    renderInView("/");
     await screen.findByText("456 Oak Ave");
 
     await user.type(screen.getByLabelText("Target budget (USD)"), "500000{Enter}");
 
-    await waitFor(() => expect(container.querySelectorAll(".fit-zone")).toHaveLength(3));
-    expect(homeButtons()).toHaveLength(4);
-    expect(container.querySelectorAll(".fit-target")).toHaveLength(2);
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=12&page=1"));
     expect(currentLocation()).toBe("/?targetBudget=500000");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    await settled();
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(cards()).toHaveLength(4);
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
   });
 
-  it("keeps an explicit view=list when a budget is in the URL, and clearing the budget from the default Field returns to the List", async () => {
+  it("opens a URL with a budget in the List too, and clearing the budget stays in the List", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("pageSize=100") ? FIELD_500K : SAMPLE_PAGE))));
-
-    const first = renderInView("/?targetBudget=500000&view=list");
-    await screen.findByText("456 Oak Ave");
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
-    first.unmount();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SAMPLE_PAGE)));
 
     renderInView("/?targetBudget=500000");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    await screen.findByText("456 Oak Ave");
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(currentLocation()).toBe("/"));
+    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
   });
 
@@ -2305,7 +2210,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderInView("/?city=Springfield&targetBudget=500000&view=list");
+    const { container } = renderInView("/?city=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     const requests = fetchMock.mock.calls.length;
@@ -2313,7 +2218,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Rows" }));
 
     expect(fetchMock).toHaveBeenCalledTimes(requests);
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list&layout=rows");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&layout=rows");
     expect(screen.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelector(".card-grid")).toBeNull();
     expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
@@ -2323,7 +2228,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Grid" }));
 
     expect(fetchMock).toHaveBeenCalledTimes(requests);
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000");
     expect(container.querySelectorAll(".listing-card")).toHaveLength(4);
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("3");
   });
@@ -2333,7 +2238,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderWithForward("/?city=Springfield&targetBudget=500000&view=list");
+    const { container } = renderWithForward("/?city=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     const requests = fetchMock.mock.calls.length;
@@ -2341,17 +2246,17 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Grid" }));
 
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list&layout=rows");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&layout=rows");
     expect(screen.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
 
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000");
     expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelectorAll(".listing-card")).toHaveLength(4);
 
     await user.click(screen.getByRole("button", { name: "Browser forward" }));
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list&layout=rows");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&layout=rows");
     expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
 
     // Let any effect that would search run before counting.
@@ -2377,7 +2282,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     // StrictMode rehearses an unmount, which aborts the first request, and runs the search effect again.
     render(
       <StrictMode>
-        <MemoryRouter initialEntries={["/?city=Springfield&targetBudget=500000&view=list"]}>
+        <MemoryRouter initialEntries={["/?city=Springfield&targetBudget=500000"]}>
           <App />
           <LocationProbe />
           <BrowserBack />
@@ -2390,7 +2295,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Rows" }));
     await user.click(screen.getByRole("button", { name: "Browser back" }));
     await act(async () => {});
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000");
     expect(fetchMock).toHaveBeenCalledTimes(requests);
     expect(cards()).toHaveLength(4);
   });
@@ -2454,7 +2359,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
   it("shows a row as number, static thumbnail inside a link, address, place, facts, price, fit and reason, with no carousel buttons", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    const { container } = renderInView("/?city=Springfield&targetBudget=500000&view=list&layout=rows");
+    const { container } = renderInView("/?city=Springfield&targetBudget=500000&layout=rows");
     await screen.findByText("456 Oak Ave");
 
     const rows = container.querySelectorAll<HTMLElement>(".listing-row");
@@ -2479,151 +2384,9 @@ describe("App list-first default and the Grid / Rows switch", () => {
       expect(row.querySelector("a button, a a")).toBeNull();
     }
   });
-
-  it("the Field's budget prompt is a re-filter: it rewrites the typed form from the search on screen and the URL gains the budget", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K)))));
-
-    renderInView("/?view=field&keyword=pool");
-    await findBudgetPrompt();
-    await user.type(screen.getByLabelText("Min bedrooms"), "3");
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000");
-    await user.click(screen.getByRole("button", { name: "Show fit" }));
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
-    expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
-    expect(screen.getByLabelText("Keyword in description")).toHaveValue("pool");
-    expect(currentLocation()).toBe("/?keyword=pool&targetBudget=500000");
-  });
 });
 
 const SERVER_ERROR = (): Promise<Response> => Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as unknown as Response);
-
-describe("App budget-derived default view", () => {
-  it.each(["abc", "0", "-5"])("keeps the List, the cards and the note when %s is searched as the budget from the default List", async (text) => {
-    const user = userEvent.setup();
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockImplementationOnce(sampleApi)
-        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a positive number" }])),
-    );
-
-    renderApp("/");
-    await screen.findByText("1 Reston Pkwy");
-
-    await user.type(screen.getByLabelText("Target budget (USD)"), text);
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("targetBudget must be a positive number");
-    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
-    expect(cards()).toHaveLength(12);
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveAttribute("aria-invalid", "true");
-    expect(new URLSearchParams(currentLocation().split("?")[1]).get("view")).toBeNull();
-    expect(screen.queryByText("Set a budget to compare homes.")).not.toBeInTheDocument();
-  });
-
-  it("keeps the Field and its plotted homes, with the note, when an invalid budget is searched from the default Field", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(ok(FIELD_500K))
-        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }])),
-    );
-
-    renderApp(FIELD_PATH, "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
-    expect(homeButtons()).toHaveLength(4);
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=abc");
-    expect(screen.getByLabelText("Target budget (USD)")).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("holds the List, dimmed, while a valid budget's request is in flight, then switches to the Field with the crosshair pulsing", async () => {
-    const user = userEvent.setup();
-    const gate = deferred<void>();
-    vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(() => gate.promise.then(() => ok(FIELD_500K))));
-
-    const { container } = renderApp("/");
-    await screen.findByText("1 Reston Pkwy");
-
-    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-
-    await waitFor(() => expect(screen.getByRole("list", { name: "Listings" })).toHaveClass("card-grid--busy"));
-    expect(cards()).toHaveLength(12);
-    expect(container.querySelector(".fit-plot")).toBeNull();
-    expect(screen.queryByText("Set a budget to compare homes.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/^Showing 1–12 of 12 results · Page 1 of 1/)).toBeInTheDocument();
-
-    await act(async () => gate.resolve());
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
-    expect(currentLocation()).toBe("/?targetBudget=500000");
-  });
-
-  it.each([
-    ["answers 500", SERVER_ERROR, /./],
-    ["fails at network level", () => Promise.reject(new TypeError("Failed to fetch")), /backend is running/],
-  ] as Array<[string, () => Promise<Response>, RegExp]>)(
-    "keeps the List with the note, and a header that claims only what is shown, when the valid budget's request %s",
-    async (_case, failure, message) => {
-      const user = userEvent.setup();
-      vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(failure).mockImplementation(sampleApi));
-
-      const { container } = renderApp("/");
-      await screen.findByText("1 Reston Pkwy");
-
-      await user.type(screen.getByLabelText("Target budget (USD)"), "450000");
-      await user.click(screen.getByRole("button", { name: "Find homes" }));
-
-      const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent(message);
-      expect(alert).toHaveTextContent(PREVIOUS_NOTE);
-      expect(cards()).toHaveLength(12);
-      expect(container.querySelector(".fit-plot")).toBeNull();
-      expect(screen.getByRole("list", { name: "Listings" })).not.toHaveClass("card-grid--busy");
-      expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.queryByText(/from your previous search, /)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Showing the \d+ homes from your previous search/)).not.toBeInTheDocument();
-      expect(screen.queryByText("Set a budget to compare homes.")).not.toBeInTheDocument();
-    },
-  );
-
-  it("the budget panel's placeholder is a plain number the API accepts, and typing it searches that budget", async () => {
-    const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.includes("targetBudget") ? FIELD_500K : withoutBudget(FIELD_500K))));
-    vi.stubGlobal("fetch", fetchMock);
-
-    renderApp("/", "field");
-    await findBudgetPrompt();
-    const input = screen.getByRole("textbox", { name: "Budget to plot around" });
-    const example = input.getAttribute("placeholder")!;
-    expect(example).toBe("500000");
-
-    await user.type(input, `${example}{Enter}`);
-
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
-  });
-});
 
 /**
  * Records whether anything matching `selector` is ever in the document, between renders too, not only when a test
@@ -2665,115 +2428,6 @@ const VIEW_FAILURES = [
   ["fails at network level", () => Promise.reject(new TypeError("Failed to fetch")), /backend is running/],
 ] as Array<[string, () => Promise<Response>, RegExp]>;
 
-describe("App rendered view: implicit changes wait for a successful response", () => {
-  it("submitting a budget from the Field's own panel keeps the Field on screen in flight and homes it on success, never showing the List", async () => {
-    const user = userEvent.setup();
-    const gate = deferred<void>();
-    vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(() => gate.promise.then(() => ok(FIELD_500K))));
-
-    const { container } = renderInView("/?view=field");
-    await findBudgetPrompt();
-    const list = watchForList();
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000{Enter}");
-
-    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000"));
-    list.check();
-    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelector(".fit-budget")).not.toBeNull();
-    expect(container.querySelector(".fit-plot--busy")).not.toBeNull();
-
-    await act(async () => gate.resolve());
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
-    expect(list.ever()).toBe(false);
-  });
-
-  it.each(VIEW_FAILURES)("keeps the Field panel with the alert, and no List or note, when a budget submitted from the panel %s", async (_case, failure, message) => {
-    const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockImplementationOnce(sampleApi).mockImplementationOnce(failure));
-
-    const { container } = renderInView("/?view=field");
-    await findBudgetPrompt();
-    const list = watchForList();
-    await user.type(screen.getByRole("textbox", { name: "Budget to plot around" }), "500000{Enter}");
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    expect(alert).not.toHaveTextContent(PREVIOUS_NOTE);
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelector(".fit-budget")).not.toBeNull();
-    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(list.ever()).toBe(false);
-  });
-
-  it("after an invalid budget on the default Field, clearing the budget keeps the Field while the search loads and lands on the List with all homes at '/'", async () => {
-    const user = userEvent.setup();
-    const gate = deferred<void>();
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(ok(FIELD_500K))
-        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }]))
-        .mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url))),
-    );
-
-    renderInView("/?targetBudget=500000");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    expect(currentLocation()).toBe("/?targetBudget=abc");
-
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(currentLocation()).toBe("/"));
-    expect(homeButtons()).toHaveLength(4);
-    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-
-    await act(async () => gate.resolve());
-    await waitFor(() => expect(cards()).toHaveLength(12));
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(currentLocation()).toBe("/");
-  });
-
-  it.each(VIEW_FAILURES)("keeps the plotted Field with the note, and writes no view to the URL, when clearing the budget on the default Field %s", async (_case, failure, message) => {
-    const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockImplementationOnce(failure));
-
-    renderInView("/?targetBudget=500000");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await user.click(screen.getByRole("button", { name: /Remove filter/ }));
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(message);
-    expect(alert).toHaveTextContent(PREVIOUS_NOTE);
-    expect(homeButtons()).toHaveLength(4);
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(currentLocation()).toBe("/");
-  });
-
-  it("an explicit toggle takes effect at once, before its request answers", async () => {
-    const user = userEvent.setup();
-    const gate = deferred<void>();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(FIELD_500K)).mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url))));
-
-    renderInView("/?targetBudget=500000");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await user.click(screen.getByRole("button", { name: "List" }));
-
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("group", { name: "Homes by fit" })).not.toBeInTheDocument();
-    await act(async () => gate.resolve());
-    await waitFor(() => expect(cards().length).toBeGreaterThan(0));
-  });
-});
-
 describe("watchFor (test helper)", () => {
   it("catches a List added and removed again before the observer's callback runs, and a card added inside another node", async () => {
     const list = watchForList();
@@ -2797,7 +2451,7 @@ describe("watchFor (test helper)", () => {
   it("does not report a List when only other nodes come and go", () => {
     const list = watchForList();
     const other = document.createElement("ul");
-    other.setAttribute("aria-label", "Homes by fit");
+    other.setAttribute("aria-label", "Homes on the map");
     document.body.append(other);
     other.remove();
     expect(list.ever()).toBe(false);
@@ -2830,119 +2484,12 @@ async function settled() {
   await waitFor(() => expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument());
 }
 
-const BUDGET_MESSAGE = [{ field: "targetBudget", message: "targetBudget must be a number" }];
-
-describe("App rendered view through a listing's page and browser history", () => {
-  it("browser Back from a listing returns to the Field held after an invalid budget, with the note, and never shows the List", async () => {
-    const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(url.startsWith("/api/listings/MLS_") ? ok(A2_DETAIL) : url.includes("targetBudget=abc") ? badRequest(BUDGET_MESSAGE) : ok(FIELD_500K)),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    renderInView(FIELD_PATH);
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=abc");
-
-    act(() => homeButtons()[0].focus());
-    await user.keyboard("{Enter}");
-    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
-
-    const list = watchForList();
-    const requests = fetchMock.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(requests + 1));
-    await settled();
-
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=abc");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=abc&pageSize=12&page=1");
-    expect(screen.getByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(homeButtons()).toHaveLength(4);
-    expect(list.ever()).toBe(false);
-  });
-
-  it("browser Back from a listing returns to the List held after a budgeted search failed, never the budget panel; a retry then opens the Field with one pulse", async () => {
-    const user = userEvent.setup();
-    const gate = deferred<void>();
-    let budgeted = 0;
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      if (url.startsWith("/api/listings/MLS_")) return Promise.resolve(ok(A2_DETAIL));
-      if (!url.includes("targetBudget=")) return sampleApi(url);
-      budgeted += 1;
-      if (budgeted === 1) return SERVER_ERROR();
-      if (budgeted === 2) return gate.promise.then(SERVER_ERROR);
-      return Promise.resolve(ok(FIELD_500K));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { container } = renderInView("/");
-    await screen.findByText("1 Reston Pkwy");
-    await user.type(screen.getByLabelText("Target budget (USD)"), "450000");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    expect(cards()).toHaveLength(12);
-
-    await user.click(within(cards()[0]).getByRole("link"));
-    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2");
-
-    const field = watchFor(".fit-plot");
-    await user.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=450000"));
-    await waitFor(() => expect(screen.getByRole("list", { name: "Listings" })).toHaveClass("card-grid--busy"));
-    expect(cards()).toHaveLength(12);
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Plot homes around your budget")).not.toBeInTheDocument();
-
-    await act(async () => gate.resolve());
-    await settled();
-    expect(screen.getByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    expect(cards()).toHaveLength(12);
-    expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(field.ever()).toBe(false);
-
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
-  });
-
-  it("a Field that opened with the pulse does not pulse again when browser Back returns to it from a listing", async () => {
-    const user = userEvent.setup();
-    const fetchMock = vi.fn().mockImplementation((url: string) =>
-      url.startsWith("/api/listings/MLS_") ? Promise.resolve(ok(A2_DETAIL)) : url.includes("targetBudget=") ? Promise.resolve(ok(FIELD_500K)) : sampleApi(url),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { container } = renderInView("/");
-    await screen.findByText("1 Reston Pkwy");
-    await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(1);
-
-    act(() => homeButtons()[0].focus());
-    await user.keyboard("{Enter}");
-    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    await settled();
-
-    expect(currentLocation()).toBe("/?targetBudget=500000");
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
-  });
-
+describe("App view through a listing's page and browser history", () => {
   it.each([
     ["succeeds", (url: string) => sampleApi(url), null],
     ...VIEW_FAILURES,
   ] as Array<[string, (url: string) => Promise<Response>, RegExp | null]>)(
-    "browser Back from /?view=field to / shows the List at once, before its request answers, and keeps it when that request %s",
+    "browser Back from /?view=map to / shows the List at once, before its request answers, and keeps it when that request %s",
     async (_case, answer, message) => {
       const user = userEvent.setup();
       const gate = deferred<void>();
@@ -2955,19 +2502,20 @@ describe("App rendered view through a listing's page and browser history", () =>
           .mockImplementationOnce((url: string) => gate.promise.then(() => answer(url))),
       );
 
-      const { container } = renderInView("/");
+      renderInView("/");
       await screen.findByText("1 Reston Pkwy");
-      await user.click(screen.getByRole("button", { name: "Field" }));
+      await user.click(screen.getByRole("button", { name: "Map" }));
       await settled();
-      expect(currentLocation()).toBe("/?view=field");
-      expect(screen.getByText("Plot homes around your budget")).toBeInTheDocument();
+      expect(currentLocation()).toBe("/?view=map");
+      expect(markers()).toHaveLength(12);
 
-      const field = watchFor(".fit-plot");
+      const map = watchFor('[data-testid="homes-map"]');
       await user.click(screen.getByRole("button", { name: "Browser back" }));
       await waitFor(() => expect(currentLocation()).toBe("/"));
+      // The List is cut from the Map's homes, so it is there at once.
       expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
       expect(cards()).toHaveLength(12);
-      expect(container.querySelector(".fit-plot")).toBeNull();
+      expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
 
       await act(async () => gate.resolve());
       await settled();
@@ -2980,39 +2528,12 @@ describe("App rendered view through a listing's page and browser history", () =>
         expect(screen.getByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
       }
       expect(currentLocation()).toBe("/");
-      expect(field.ever()).toBe(false);
+      // Gone at once, and never drawn again behind the List.
+      expect(map.ever()).toBe(false);
     },
   );
 
-  it("does not pulse when a valid budget opens the Field over a List whose results already had a budget", async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(ok(page(SPRINGFIELD_500K.items)))
-        .mockResolvedValueOnce(badRequest(BUDGET_MESSAGE))
-        .mockResolvedValueOnce(ok(FIELD_500K)),
-    );
-
-    const { container } = renderInView("/?targetBudget=500000&view=list");
-    await waitFor(() => expect(cards()).toHaveLength(4));
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(PREVIOUS_NOTE);
-    expect(currentLocation()).toBe("/?targetBudget=abc");
-
-    await user.clear(screen.getByLabelText("Target budget (USD)"));
-    await user.type(screen.getByLabelText("Target budget (USD)"), "400000");
-    await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(currentLocation()).toBe("/?targetBudget=400000");
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
-  });
-
-  it("browser Back from an explicit List to the default Field shows the Field at once and does not pulse; Forward returns to the List at once", async () => {
+  it("browser Back from the List to the Map switches at once, plotting nothing until the Map's own homes land; Forward returns to the List at once", async () => {
     const user = userEvent.setup();
     const back = deferred<void>();
     const forward = deferred<void>();
@@ -3020,38 +2541,66 @@ describe("App rendered view through a listing's page and browser history", () =>
       "fetch",
       vi
         .fn()
-        .mockResolvedValueOnce(ok(FIELD_500K))
-        .mockResolvedValueOnce(ok(page(SPRINGFIELD_500K.items)))
-        .mockImplementationOnce(() => back.promise.then(() => ok(FIELD_500K)))
-        .mockImplementationOnce(() => forward.promise.then(() => ok(page(SPRINGFIELD_500K.items)))),
+        .mockResolvedValueOnce(ok(MAP_500K))
+        .mockResolvedValueOnce(ok(page(MAP_500K.items)))
+        .mockImplementationOnce(() => back.promise.then(() => ok(MAP_500K)))
+        .mockImplementationOnce(() => forward.promise.then(() => ok(page(MAP_500K.items)))),
     );
 
-    const { container } = renderWithForward("/?targetBudget=500000");
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
+    const { container } = renderWithForward("/?targetBudget=500000&view=map");
+    await waitFor(() => expect(markers()).toHaveLength(4));
     await user.click(screen.getByRole("button", { name: "List" }));
     await settled();
-    expect(currentLocation()).toBe("/?targetBudget=500000&view=list");
+    expect(currentLocation()).toBe("/?targetBudget=500000");
     expect(cards()).toHaveLength(4);
 
     const list = watchForList();
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000"));
-    expect(screen.getByRole("button", { name: "Field" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000&view=map"));
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(container.querySelector(".fit-plot")).not.toBeNull();
+    expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
+    expect(container.querySelector(".map-skeleton")).not.toBeNull();
     expect(list.ever()).toBe(false);
 
     await act(async () => back.resolve());
-    await waitFor(() => expect(homeButtons()).toHaveLength(4));
-    expect(container.querySelectorAll(".fit-target-pulse")).toHaveLength(0);
+    await waitFor(() => expect(markers()).toHaveLength(4));
 
     await user.click(screen.getByRole("button", { name: "Browser forward" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000&view=list"));
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=500000"));
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
     expect(cards()).toHaveLength(4);
     await act(async () => forward.resolve());
     await settled();
     expect(cards()).toHaveLength(4);
+  });
+
+  it("browser Back from a listing opened on the Map returns to the Map, its homes on screen while the search runs again", async () => {
+    const user = userEvent.setup();
+    const again = deferred<void>();
+    let searches = 0;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.startsWith("/api/listings/MLS_")) return Promise.resolve(ok(A2_DETAIL));
+      searches += 1;
+      return searches === 1 ? Promise.resolve(ok(MAP_500K)) : again.promise.then(() => ok(MAP_500K));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderInView(MAP_PATH);
+    await waitFor(() => expect(markers()).toHaveLength(4));
+    await user.click(screen.getByRole("link", { name: "Open home → 456 Oak Avenue" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(currentLocation()).toBe(MAP_PATH));
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
+    expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+
+    await act(async () => again.resolve());
+    await settled();
+    expect(markerAddresses()).toEqual(FIT_ADDRESSES);
   });
 });
 
@@ -3176,23 +2725,24 @@ describe("App sort", () => {
     expect(addresses()).toEqual(FIT_ORDER);
   });
 
-  it("the Field asks without a sort, ranks by fit and has no Sort control; List then shows price order", async () => {
+  it("the Map asks without a sort, ranks by fit and has no Sort control; List then shows price order", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(pricedApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?targetBudget=500000&sort=price_asc", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    renderApp("/?targetBudget=500000&sort=price_asc", "map");
+    await waitFor(() => expect(markers()).toHaveLength(12));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
     expect(screen.queryByLabelText("Sort")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
-    expect(selectedAddress()).toBe(FIT_ORDER[0]);
+    expect(markerAddresses()).toEqual(FIT_ORDER);
+    expect(rowAddresses()).toEqual(FIT_ORDER);
 
     await user.click(screen.getByRole("button", { name: "List" }));
 
     await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by price, low to high" });
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=12&page=1&sort=price_asc");
-    expect(currentLocation()).toBe("/?targetBudget=500000&sort=price_asc&view=list");
+    expect(currentLocation()).toBe("/?targetBudget=500000&sort=price_asc");
     expect(addresses()).toEqual(BY_PRICE);
     expect(screen.getByLabelText("Sort")).toHaveValue("price_asc");
   });
@@ -3207,8 +2757,8 @@ describe("App sort", () => {
       .mockImplementation(pricedApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?targetBudget=500000&pageSize=6&page=2&sort=price_asc", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(12));
+    renderApp("/?targetBudget=500000&pageSize=6&page=2&sort=price_asc", "map");
+    await waitFor(() => expect(markers()).toHaveLength(12));
 
     await user.click(screen.getByRole("button", { name: "List" }));
     expect(addresses()).toEqual(BY_PRICE.slice(6, 12));
@@ -3219,10 +2769,10 @@ describe("App sort", () => {
     expect(addresses()).toEqual(BY_PRICE.slice(6, 12));
     expect(rowText(".listing-card__rank")).toEqual(["07", "08", "09", "10", "11", "12"]);
     expect(screen.getByRole("heading", { level: 2, name: "12 homes fit · sorted by price, low to high" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=6&page=2&sort=price_asc&view=list");
+    expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=6&page=2&sort=price_asc");
   });
 
-  it("a failed toggle to the Field plots a price-sorted List page in fit order and does not claim fit ranks", async () => {
+  it("a failed toggle to the Map plots a price-sorted List page in fit order and does not claim fit ranks", async () => {
     const user = userEvent.setup();
     const gate = deferred<void>();
     const sortedPage = [...PRICED_HOMES].sort((a, b) => a.price - b.price).slice(0, 6);
@@ -3234,20 +2784,22 @@ describe("App sort", () => {
         .mockImplementationOnce(() => gate.promise.then(() => Promise.reject(new TypeError("Failed to fetch")))),
     );
 
-    renderApp("/?targetBudget=500000&pageSize=6&sort=price_asc&view=list");
+    renderApp("/?targetBudget=500000&pageSize=6&sort=price_asc");
     await screen.findByText("Showing 1–6 of 12 results · Page 1 of 2");
-    await user.click(screen.getByRole("button", { name: "Field" }));
+    await user.click(screen.getByRole("button", { name: "Map" }));
     await act(async () => gate.resolve());
 
     await screen.findByRole("alert");
-    const fitOrdered = sortedPage.map((home) => home.address).sort((a, b) => FIT_ORDER.indexOf(a!) - FIT_ORDER.indexOf(b!)).map((address) => address!.split(",")[0]);
-    expect(homeButtons().map((button) => button.getAttribute("aria-label")?.split(",")[0])).toEqual(fitOrdered);
-    expect(selectedAddress()).toBe(fitOrdered[0]);
+    const fitOrdered = sortedPage.map((home) => home.address).sort((a, b) => FIT_ORDER.indexOf(a) - FIT_ORDER.indexOf(b));
+    expect(markerAddresses()).toEqual(fitOrdered);
+    expect(rowAddresses()).toEqual(fitOrdered);
+    // Not fit ranks: the homes are numbered among themselves, as the note claims no ranks for them either.
+    expect(rowRanks()).toEqual(["01", "02", "03", "04", "05", "06"]);
     expect(screen.getByText("Showing the 6 homes from your previous search")).toBeInTheDocument();
     expect(screen.queryByText(/ranked 1–6/)).not.toBeInTheDocument();
   });
 
-  it("a sort other than fit cannot be cut from a Field response that holds only the top hundred", async () => {
+  it("a sort other than fit cannot be cut from a Map response that holds only the top hundred", async () => {
     const user = userEvent.setup();
     const gate = deferred<void>();
     const hundred = Array.from({ length: 100 }, (_, index) => ({ ...PRICED_HOMES[index % 12], key: `MLS_Z:Z${index}`, id: `Z${index}` }));
@@ -3259,8 +2811,8 @@ describe("App sort", () => {
         .mockImplementationOnce(() => gate.promise.then(() => Promise.reject(new TypeError("Failed to fetch")))),
     );
 
-    renderApp("/?targetBudget=500000&sort=price_asc", "field");
-    await waitFor(() => expect(homeButtons()).toHaveLength(100));
+    renderApp("/?targetBudget=500000&sort=price_asc", "map");
+    await waitFor(() => expect(markers()).toHaveLength(100));
     await user.click(screen.getByRole("button", { name: "List" }));
     await act(async () => gate.resolve());
 

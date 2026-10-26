@@ -5,15 +5,15 @@ import type { ListingResult, SearchResponse, SortOption } from "./api/types";
 import sortOrders from "./sortOrders.fixture.json";
 import {
   DEFAULT_PAGE_SIZE,
-  defaultView,
+  DEFAULT_VIEW,
   EMPTY_FORM,
   explicitViewFromSearchParams,
-  fieldRequest,
   filterKey,
   formFromRequest,
-  isFieldRequest,
+  isMapRequest,
   layoutFromSearchParams,
-  listPageFromField,
+  listPageFromMap,
+  mapRequest,
   orderListings,
   PAGE_SIZE_OPTIONS,
   requestFromSearchParams,
@@ -62,35 +62,38 @@ describe("search state in the URL", () => {
     expect(formFromRequest({ ...REQ, city: "Vienna", page: 4 })).toEqual({ ...EMPTY_FORM, city: "Vienna" });
   });
 
-  it("defaults to the List without a budget and to the Field with one", () => {
-    expect(defaultView("")).toBe("list");
-    expect(defaultView("   ")).toBe("list");
-    expect(defaultView("500000")).toBe("field");
-    for (const unusable of ["abc", "0", "-5", "+0", "$500,000", "1e5"]) expect(defaultView(unusable)).toBe("list");
-    expect(defaultView("+500000")).toBe("field");
-    expect(defaultView(" 450000.50 ")).toBe("field");
-    expect(viewFromSearchParams(new URLSearchParams("targetBudget=abc"))).toBe("list");
+  it("opens every search in the List, budget or not", () => {
+    expect(DEFAULT_VIEW).toBe("list");
     expect(viewFromSearchParams(new URLSearchParams(""))).toBe("list");
-    expect(viewFromSearchParams(new URLSearchParams("targetBudget=500000"))).toBe("field");
-    expect(viewFromSearchParams(new URLSearchParams("targetBudget=%20"))).toBe("list");
+    expect(viewFromSearchParams(new URLSearchParams("targetBudget=500000"))).toBe("list");
+    expect(viewFromSearchParams(new URLSearchParams("targetBudget=abc"))).toBe("list");
   });
 
-  it("writes view only when it differs from that default, after the paging", () => {
+  it("writes view=map only when the Map is chosen, after the paging, and never writes the List", () => {
     const plain = { ...REQ, city: "Reston", pageSize: "6", page: 2 };
     expect(searchParamsFromRequest(plain).toString()).toBe("city=Reston&pageSize=6&page=2");
     expect(searchParamsFromRequest(plain, "list").toString()).toBe("city=Reston&pageSize=6&page=2");
-    expect(searchParamsFromRequest(plain, "field").toString()).toBe("city=Reston&pageSize=6&page=2&view=field");
-    expect(searchParamsFromRequest({ ...REQ, page: 1 }, "field").toString()).toBe("view=field");
+    expect(searchParamsFromRequest(plain, "map").toString()).toBe("city=Reston&pageSize=6&page=2&view=map");
+    expect(searchParamsFromRequest({ ...REQ, page: 1 }, "map").toString()).toBe("view=map");
 
     const budgeted = { ...REQ, targetBudget: "500000", page: 1 };
     expect(searchParamsFromRequest(budgeted).toString()).toBe("targetBudget=500000");
-    expect(searchParamsFromRequest(budgeted, "field").toString()).toBe("targetBudget=500000");
-    expect(searchParamsFromRequest(budgeted, "list").toString()).toBe("targetBudget=500000&view=list");
+    expect(searchParamsFromRequest(budgeted, "list").toString()).toBe("targetBudget=500000");
+    expect(searchParamsFromRequest(budgeted, "map").toString()).toBe("targetBudget=500000&view=map");
   });
 
-  it("reads an explicit view, whatever the budget, and ignores anything but list and field", () => {
-    expect(viewFromSearchParams(new URLSearchParams("targetBudget=500000&view=list"))).toBe("list");
-    expect(viewFromSearchParams(new URLSearchParams("view=field"))).toBe("field");
+  it("round-trips view=map, whatever the budget", () => {
+    const request = { ...REQ, city: "Reston", targetBudget: "500000", pageSize: "6", page: 2 };
+    const params = searchParamsFromRequest(request, "map");
+    expect(viewFromSearchParams(params)).toBe("map");
+    expect(explicitViewFromSearchParams(params)).toBe("map");
+    expect(requestFromSearchParams(params)).toEqual(request);
+  });
+
+  it("ignores view=field, the retired fit field's, and anything else but map and list", () => {
+    expect(viewFromSearchParams(new URLSearchParams("view=field"))).toBe("list");
+    expect(viewFromSearchParams(new URLSearchParams("targetBudget=500000&view=field"))).toBe("list");
+    expect(explicitViewFromSearchParams(new URLSearchParams("view=field"))).toBeNull();
     expect(viewFromSearchParams(new URLSearchParams("view=grid"))).toBe("list");
     expect(explicitViewFromSearchParams(new URLSearchParams("view=list"))).toBe("list");
     expect(explicitViewFromSearchParams(new URLSearchParams("view=grid"))).toBeNull();
@@ -101,19 +104,19 @@ describe("search state in the URL", () => {
     const request = { ...REQ, city: "Reston", page: 1 };
     expect(searchParamsFromRequest(request, undefined, "grid").toString()).toBe("city=Reston");
     expect(searchParamsFromRequest(request, undefined, "rows").toString()).toBe("city=Reston&layout=rows");
-    expect(searchParamsFromRequest(request, "field", "rows").toString()).toBe("city=Reston&view=field&layout=rows");
+    expect(searchParamsFromRequest(request, "map", "rows").toString()).toBe("city=Reston&view=map&layout=rows");
     expect(layoutFromSearchParams(new URLSearchParams("layout=rows"))).toBe("rows");
     expect(layoutFromSearchParams(new URLSearchParams("layout=grid"))).toBe("grid");
     expect(layoutFromSearchParams(new URLSearchParams("layout=other"))).toBe("grid");
     expect(layoutFromSearchParams(new URLSearchParams(""))).toBe("grid");
   });
 
-  it("derives the Field request as the same filters on page 1 with 100 per page", () => {
+  it("derives the Map request as the same filters on page 1 with 100 per page", () => {
     const request = { ...REQ, city: "Reston", pageSize: "6", page: 3 };
-    const derived = fieldRequest(request);
+    const derived = mapRequest(request);
     expect(derived).toEqual({ ...request, page: 1, pageSize: "100" });
-    expect(isFieldRequest(derived)).toBe(true);
-    expect(isFieldRequest(request)).toBe(false);
+    expect(isMapRequest(derived)).toBe(true);
+    expect(isMapRequest(request)).toBe(false);
   });
 
   it("keys a search by its filters alone", () => {
@@ -121,11 +124,11 @@ describe("search state in the URL", () => {
     expect(filterKey({ ...REQ, city: "Reston", page: 1 })).not.toBe(filterKey({ ...REQ, city: "Vienna", page: 1 }));
   });
 
-  it("cuts a List page out of a Field response: the same ranked homes, sliced as the API pages them", () => {
+  it("cuts a List page out of a Map response: the same ranked homes, sliced as the API pages them", () => {
     const homes = Array.from({ length: 12 }, (_, index) => ({ key: `MLS_A:H${index + 1}` }) as ListingResult);
-    const field: SearchResponse = { items: homes, total: 12, page: 1, pageSize: 100, totalPages: 1, sort: "fit", referenceDate: "2026-10-23" };
+    const mapResponse: SearchResponse = { items: homes, total: 12, page: 1, pageSize: 100, totalPages: 1, sort: "fit", referenceDate: "2026-10-23" };
 
-    expect(listPageFromField(field, { ...REQ, pageSize: "5", page: 3 })).toEqual({
+    expect(listPageFromMap(mapResponse, { ...REQ, pageSize: "5", page: 3 })).toEqual({
       items: homes.slice(10, 12),
       total: 12,
       page: 3,
@@ -135,16 +138,16 @@ describe("search state in the URL", () => {
       referenceDate: "2026-10-23",
     });
     // Past the last page there are honestly no homes, as the API would say.
-    expect(listPageFromField(field, { ...REQ, pageSize: "5", page: 4 })?.items).toEqual([]);
+    expect(listPageFromMap(mapResponse, { ...REQ, pageSize: "5", page: 4 })?.items).toEqual([]);
   });
 
-  it("gives no List page that needs homes past the hundred a Field response holds", () => {
+  it("gives no List page that needs homes past the hundred a Map response holds", () => {
     const homes = Array.from({ length: 100 }, (_, index) => ({ key: `MLS_A:H${index + 1}` }) as ListingResult);
-    const field: SearchResponse = { items: homes, total: 140, page: 1, pageSize: 100, totalPages: 2, sort: "fit", referenceDate: "2026-10-23" };
+    const mapResponse: SearchResponse = { items: homes, total: 140, page: 1, pageSize: 100, totalPages: 2, sort: "fit", referenceDate: "2026-10-23" };
 
-    expect(listPageFromField(field, { ...REQ, pageSize: "50", page: 2 })?.items).toEqual(homes.slice(50, 100));
-    expect(listPageFromField(field, { ...REQ, pageSize: "50", page: 3 })).toBeNull();
-    expect(listPageFromField(field, { ...REQ, pageSize: "50", page: 4 })?.items).toEqual([]);
+    expect(listPageFromMap(mapResponse, { ...REQ, pageSize: "50", page: 2 })?.items).toEqual(homes.slice(50, 100));
+    expect(listPageFromMap(mapResponse, { ...REQ, pageSize: "50", page: 3 })).toBeNull();
+    expect(listPageFromMap(mapResponse, { ...REQ, pageSize: "50", page: 4 })?.items).toEqual([]);
   });
 });
 
@@ -184,9 +187,9 @@ describe("sort in the URL and the request", () => {
     expect(requestFromSearchParams(new URLSearchParams("")).sort).toBe("fit");
   });
 
-  it("never lets a Field request carry a sort, and does not key a search by it", () => {
-    expect(fieldRequest({ ...REQ, page: 1, sort: "price_desc" }).sort).toBe("fit");
-    expect(buildQueryString(fieldRequest({ ...REQ, page: 1, sort: "price_desc" }))).toBe("pageSize=100&page=1");
+  it("never lets a Map request carry a sort, and does not key a search by it", () => {
+    expect(mapRequest({ ...REQ, page: 1, sort: "price_desc" }).sort).toBe("fit");
+    expect(buildQueryString(mapRequest({ ...REQ, page: 1, sort: "price_desc" }))).toBe("pageSize=100&page=1");
     expect(buildQueryString({ ...REQ, page: 1, sort: "price_desc" })).toBe("pageSize=12&page=1&sort=price_desc");
     expect(filterKey({ ...REQ, page: 1, sort: "newest" })).toBe(filterKey({ ...REQ, page: 1 }));
   });
@@ -284,24 +287,24 @@ describe("orderListings mirrors the API's ordering", () => {
   });
 });
 
-describe("a sorted List page cut from a Field response", () => {
+describe("a sorted List page cut from a Map response", () => {
   const scenario = (sortOrders as { scenarios: FixtureScenario[] }).scenarios[1];
   const homes = scenario.fitItems as unknown as ListingResult[];
-  const field: SearchResponse = { items: homes, total: 12, page: 1, pageSize: 100, totalPages: 1, sort: "fit", referenceDate: "2026-10-23" };
+  const mapResponse: SearchResponse = { items: homes, total: 12, page: 1, pageSize: 100, totalPages: 1, sort: "fit", referenceDate: "2026-10-23" };
 
   it("is the API's order, sliced, with its sort and ranks counted in that order", () => {
-    const page = listPageFromField(field, { ...REQ, pageSize: "6", page: 2, sort: "price_asc" });
+    const page = listPageFromMap(mapResponse, { ...REQ, pageSize: "6", page: 2, sort: "price_asc" });
     expect(page?.items.map((item) => item.key)).toEqual(scenario.expected.price_asc.slice(6, 12));
     expect(page?.sort).toBe("price_asc");
   });
 
   it("keeps the fit order for fit", () => {
-    expect(listPageFromField(field, { ...REQ, pageSize: "6", page: 1 })?.items.map((item) => item.key)).toEqual(scenario.expected.fit.slice(0, 6));
+    expect(listPageFromMap(mapResponse, { ...REQ, pageSize: "6", page: 1 })?.items.map((item) => item.key)).toEqual(scenario.expected.fit.slice(0, 6));
   });
 
   it("gives nothing when the response holds only the top hundred of a longer match set and another order is wanted", () => {
-    const truncated = { ...field, total: 140, items: homes };
-    expect(listPageFromField(truncated, { ...REQ, pageSize: "6", page: 1, sort: "price_asc" })).toBeNull();
-    expect(listPageFromField(truncated, { ...REQ, pageSize: "6", page: 1 })?.items).toHaveLength(6);
+    const truncated = { ...mapResponse, total: 140, items: homes };
+    expect(listPageFromMap(truncated, { ...REQ, pageSize: "6", page: 1, sort: "price_asc" })).toBeNull();
+    expect(listPageFromMap(truncated, { ...REQ, pageSize: "6", page: 1 })?.items).toHaveLength(6);
   });
 });

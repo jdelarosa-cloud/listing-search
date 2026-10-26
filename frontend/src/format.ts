@@ -12,7 +12,7 @@ const DAY_MS = 86_400_000;
 const PLAIN_NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
 
 /**
- * The budget a text stands for when the API would accept it and a Field can plot against it: a finite plain decimal
+ * The budget a text stands for when the API would accept it and score against it: a finite plain decimal
  * above zero, surrounding spaces ignored. Null otherwise, including for "1e5" or "0x10", which Number() would read
  * but the API rejects. The same text converts to the same double here as in the API's float().
  */
@@ -21,11 +21,6 @@ export function parsePositiveBudget(text: string): number | null {
   if (!PLAIN_NUMBER.test(trimmed)) return null;
   const value = Number(trimmed);
   return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-/** A budget the API would accept and a Field can plot against: a plain decimal above zero. */
-export function isPositiveBudget(text: string): boolean {
-  return parsePositiveBudget(text) !== null;
 }
 
 export function formatPrice(price: number): string {

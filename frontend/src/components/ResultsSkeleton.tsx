@@ -36,3 +36,8 @@ export function ResultsSkeleton({ layout }: { layout: LayoutMode }) {
     </ul>
   );
 }
+
+/** A hairline box the size of the map, shown until the first Map results arrive. */
+export function MapSkeleton() {
+  return <div className="map-skeleton shimmer" aria-hidden="true" />;
+}

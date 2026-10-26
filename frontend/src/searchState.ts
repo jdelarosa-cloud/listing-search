@@ -1,5 +1,5 @@
 import type { ListingResult, SearchFormValues, SearchRequest, SearchResponse, SortOption } from "./api/types";
-import { formatMoneyText, isPositiveBudget } from "./format";
+import { formatMoneyText } from "./format";
 
 export const DEFAULT_PAGE_SIZE = "12";
 export const PAGE_SIZE_OPTIONS = ["6", "12", "24", "48"];
@@ -103,7 +103,7 @@ const PRIMARY: Record<Exclude<SortOption, "fit">, (a: Keyed<Orderable>, b: Keyed
   price_per_sqft_asc: comparePricePerSqft,
 };
 
-/** Mirrors the API's `order(items, sort)` exactly, so a List page cut from a Field response matches the API's. */
+/** Mirrors the API's `order(items, sort)` exactly, so a List page cut from a Map response matches the API's. */
 export function orderListings<T extends Orderable>(items: readonly T[], sort: SortOption): T[] {
   const primary = sort === "fit" ? null : PRIMARY[sort];
   const keyed: Keyed<T>[] = items.map((item) => ({
@@ -115,18 +115,14 @@ export function orderListings<T extends Orderable>(items: readonly T[], sort: So
   return keyed.map(({ item }) => item);
 }
 
-export type ViewMode = "field" | "list";
+export type ViewMode = "map" | "list";
+/** Every search opens in the List, budget or not; only the Map is ever named in the URL. */
+export const DEFAULT_VIEW: ViewMode = "list";
 export type LayoutMode = "grid" | "rows";
 export const DEFAULT_LAYOUT: LayoutMode = "grid";
 
-/** The view a search opens in when the URL does not say: the Field needs a budget to mean anything, so List until a positive plain-decimal one is set
- * (text the API would reject, "0" or a negative stays on the List so a failed search keeps the previous cards). */
-export function defaultView(targetBudget: string): ViewMode {
-  return isPositiveBudget(targetBudget) ? "field" : "list";
-}
-
-/** The API's page-size cap. Never a List option, so a response with this page size is a Field response. */
-export const FIELD_PAGE_SIZE = "100";
+/** The API's page-size cap. Never a List option, so a response with this page size is a Map response. */
+export const MAP_PAGE_SIZE = "100";
 
 export const EMPTY_FORM: SearchFormValues = {
   minPrice: "",
@@ -144,14 +140,9 @@ export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "ke
 /**
  * The page URL's query string for a search: filters trimmed and blanks left
  * out, page size, page, view and layout only when they differ from the
- * defaults (the view's default depends on the budget), so the plain
- * unfiltered search is just "/".
+ * defaults, so the plain unfiltered search is just "/".
  */
-export function searchParamsFromRequest(
-  request: SearchRequest,
-  view: ViewMode = defaultView(request.targetBudget),
-  layout: LayoutMode = DEFAULT_LAYOUT,
-): URLSearchParams {
+export function searchParamsFromRequest(request: SearchRequest, view: ViewMode = DEFAULT_VIEW, layout: LayoutMode = DEFAULT_LAYOUT): URLSearchParams {
   const params = new URLSearchParams();
   for (const field of FILTER_FIELDS) {
     const value = request[field].trim();
@@ -160,42 +151,42 @@ export function searchParamsFromRequest(
   if (request.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", request.pageSize);
   if (request.page !== 1) params.set("page", String(request.page));
   if (request.sort !== DEFAULT_SORT) params.set("sort", request.sort);
-  if (view !== defaultView(request.targetBudget)) params.set("view", view);
+  if (view !== DEFAULT_VIEW) params.set("view", view);
   if (layout !== DEFAULT_LAYOUT) params.set("layout", layout);
   return params;
 }
 
-/** The view the URL asks for, if it names one. */
+/** The view the URL asks for, if it names one it knows (an old `view=field` link counts as naming none). */
 export function explicitViewFromSearchParams(params: URLSearchParams): ViewMode | null {
   const view = params.get("view");
-  return view === "list" || view === "field" ? view : null;
+  return view === "list" || view === "map" ? view : null;
 }
 
 export function viewFromSearchParams(params: URLSearchParams): ViewMode {
-  return explicitViewFromSearchParams(params) ?? defaultView(params.get("targetBudget") ?? "");
+  return explicitViewFromSearchParams(params) ?? DEFAULT_VIEW;
 }
 
 export function layoutFromSearchParams(params: URLSearchParams): LayoutMode {
   return params.get("layout") === "rows" ? "rows" : DEFAULT_LAYOUT;
 }
 
-/** What the Field view actually asks the API for: the same filters, every match in one page, always ranked by fit. */
-export function fieldRequest(request: SearchRequest): SearchRequest {
-  return { ...request, page: 1, pageSize: FIELD_PAGE_SIZE, sort: DEFAULT_SORT };
+/** What the Map view actually asks the API for: the same filters, every match in one page, always ranked by fit. */
+export function mapRequest(request: SearchRequest): SearchRequest {
+  return { ...request, page: 1, pageSize: MAP_PAGE_SIZE, sort: DEFAULT_SORT };
 }
 
-export function isFieldRequest(request: SearchRequest): boolean {
-  return request.pageSize === FIELD_PAGE_SIZE;
+export function isMapRequest(request: SearchRequest): boolean {
+  return request.pageSize === MAP_PAGE_SIZE;
 }
 
 /**
- * The List page `request` asks for, cut from a Field response for the same filters. The API ranks the whole
- * match set before it pages, so a Field response is the first FIELD_PAGE_SIZE homes of the same ranked list and
+ * The List page `request` asks for, cut from a Map response for the same filters. The API ranks the whole
+ * match set before it pages, so a Map response is the first MAP_PAGE_SIZE homes of the same ranked list and
  * page N of the List is exactly its N-th slice. Another sort reorders the whole match set, so it is cut only
  * from a response that holds every match (ordered here exactly as the API would). Null when that page needs homes
  * past the ones the response holds.
  */
-export function listPageFromField(response: SearchResponse, request: SearchRequest): SearchResponse | null {
+export function listPageFromMap(response: SearchResponse, request: SearchRequest): SearchResponse | null {
   const pageSize = Number(request.pageSize);
   const start = (request.page - 1) * pageSize;
   const end = Math.min(start + pageSize, response.total);

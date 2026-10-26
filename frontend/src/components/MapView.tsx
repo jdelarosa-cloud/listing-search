@@ -1,0 +1,126 @@
+import { useMemo, useRef, useState } from "react";
+
+import type { ListingResult } from "../api/types";
+import { distanceMiles, type Coordinates } from "../geo";
+import { HomesMap, type RankedHome } from "./HomesMap";
+import { MapRow } from "./MapRow";
+
+/** Where "Use my location" stands. Only "located" carries a position. */
+export type YourLocation = { status: "idle" | "locating" | "denied" | "unavailable" } | { status: "located"; position: Coordinates };
+
+// GeolocationPositionError.PERMISSION_DENIED, compared as the number so a plain { code } error reads the same.
+const PERMISSION_DENIED = 1;
+// Distances only need a rough fix, and one up to a minute old saves asking the hardware again.
+const POSITION_OPTIONS: PositionOptions = { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 };
+
+const MESSAGES: Record<YourLocation["status"], string> = {
+  idle: "",
+  locating: "Finding you…",
+  located: "Distances from your location",
+  denied: "Location access was declined. Allow it in the browser to see distances.",
+  unavailable: "Your browser could not find your location.",
+};
+
+// Browsers only offer geolocation to secure pages. jsdom leaves isSecureContext undefined, so only false counts.
+function canLocate(): boolean {
+  return typeof navigator.geolocation?.getCurrentPosition === "function" && window.isSecureContext !== false;
+}
+
+interface MapViewProps {
+  /** In fit order, as the response ranks them. */
+  listings: ListingResult[];
+  /** Rank of the first listing. */
+  firstRank: number;
+  linkSearch: string;
+  /** A newer search is loading: the homes stay, the panel dimmed, until it replaces them. */
+  busy: boolean;
+  /**
+   * Held by the search page rather than here, so it outlives this view (a new search with no homes, a switch to the
+   * List) but not the search page. Never written to the URL, a request or storage.
+   */
+  location: YourLocation;
+  onLocationChange: (location: YourLocation) => void;
+}
+
+/** The homes on a map beside a panel listing the same homes; on request, the user's position and the distance to each. */
+export function MapView({ listings, firstRank, linkSearch, busy, location, onLocationChange }: MapViewProps) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  const locateButton = useRef<HTMLButtonElement>(null);
+  const supported = canLocate();
+  const you = location.status === "located" ? location.position : null;
+
+  // A new search can drop the selected home; the selection goes with it rather than coming back if the home does.
+  if (selectedKey !== null && !listings.some((listing) => listing.key === selectedKey)) setSelectedKey(null);
+
+  const homes = useMemo<RankedHome[]>(() => listings.map((listing, index) => ({ listing, rank: firstRank + index })), [listings, firstRank]);
+  const distances = useMemo(() => (you === null ? null : new Map(listings.map((listing) => [listing.key, distanceMiles(you, listing)]))), [listings, you]);
+  const ordered = useMemo(() => (distances === null ? homes : [...homes].sort((a, b) => distances.get(a.listing.key)! - distances.get(b.listing.key)!)), [homes, distances]);
+
+  function locate() {
+    onLocationChange({ status: "locating" });
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => onLocationChange({ status: "located", position: { latitude: coords.latitude, longitude: coords.longitude } }),
+      (error) => onLocationChange({ status: error.code === PERMISSION_DENIED ? "denied" : "unavailable" }),
+      POSITION_OPTIONS,
+    );
+  }
+
+  function forget() {
+    onLocationChange({ status: "idle" });
+    // "Forget" goes away with the position; keep the keyboard where the control is.
+    locateButton.current?.focus();
+  }
+
+  function selectFromMap(key: string) {
+    setSelectedKey(key);
+    const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rows.current.get(key)?.scrollIntoView?.({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  }
+
+  return (
+    <div className="map-view">
+      <div className="map-view__map">
+        <HomesMap homes={homes} selectedKey={selectedKey} onSelect={selectFromMap} you={you} distances={distances} linkSearch={linkSearch} />
+      </div>
+      <div className="map-view__panel">
+        <div className="map-locate">
+          <button ref={locateButton} type="button" className="button button--pill" disabled={!supported || location.status === "locating"} onClick={locate}>
+            Use my location
+          </button>
+          <p className="map-locate__status" role="status">
+            {supported ? MESSAGES[location.status] : MESSAGES.unavailable}
+          </p>
+          {you && (
+            <button type="button" className="text-button map-locate__forget" onClick={forget}>
+              Forget
+            </button>
+          )}
+        </div>
+        <h3 className="map-view__order">{you ? "Nearest first" : "By fit"}</h3>
+        <ul className={busy ? "map-view__list map-view__list--busy" : "map-view__list"} aria-label="Homes on the map">
+          {ordered.map(({ listing, rank }) => (
+            <li
+              key={listing.key}
+              ref={(node) => {
+                if (node) rows.current.set(listing.key, node);
+                return () => {
+                  rows.current.delete(listing.key);
+                };
+              }}
+            >
+              <MapRow
+                listing={listing}
+                rank={rank}
+                distance={distances?.get(listing.key) ?? null}
+                selected={listing.key === selectedKey}
+                linkSearch={linkSearch}
+                onSelect={() => setSelectedKey(listing.key)}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}

@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (344 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the fit field's geometry (placement, clamping, contours, overlap nudging), the Field / List views, the budget-dependent default view and the `view` and `layout` URL parameters, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
+Frontend (337 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours, overlap nudging), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -98,7 +98,7 @@ photo shimmer, price per square foot, the actionable empty states, the detail ph
 carousel (arrows, thumbnails, keyboard, swipe, live announcement, only the current slide
 exposed), the card carousel (arrows that do not navigate, swipe that does not open the
 listing, one image per card, no button inside a link; compact rows have a static thumbnail and no carousel buttons) and the `useCarousel` / `useSwipe`
-hooks), the fit field (selection by hover, focus, arrow keys, Home / End and swipe, Enter and tap to open, accessible names, the budget prompt shown without a budget, glide and pulse, an interrupted glide continuing from where the home is, and the previous results kept, in the new view, when the request after a Field / List switch fails) and the detail page's mini field, plus type checking and a production build:
+hooks), the Map (with Leaflet mocked in `HomesMap.test.tsx`: one map per mount, removed on unmount, the OpenStreetMap tiles and attribution, one circle marker per home with the selected one drawn apart, refitting only when the homes or the user change, the user's dot, popups with the distance; in `App.test.tsx` the map is a stand-in that plots each home as a button: selection from the map or the panel, rows by fit and nearest first, the location control located / declined / timed out / unsupported, the position never reaching a request, the URL, history or storage, and the previous results kept, in the new view, when the request after a Map / List switch fails) and the detail page's mini field, plus type checking and a production build:
 
 ```bash
 cd frontend
@@ -340,7 +340,7 @@ the five but 22 % over budget, so it lands last: budget dominates, recency separ
 near-equals.
 
 Fit is still computed and returned for every home under every `sort` (see the sorting table in
-section 4); only the order changes, and the Field always stays ranked by fit.
+section 4); only the order changes, and the Map always stays ranked by fit.
 
 With no `targetBudget` the same data ranks A5 (09-04), A4 (09-03), A2 (09-02), A3 (09-01)
 first: purely newest-first.
@@ -402,6 +402,17 @@ first: purely newest-first.
   search already on screen, so it neither searches nor rewrites the typed form). The detail page carries the same query string,
   uses its `targetBudget` for the score, and its back link is `/?<same query>`. The results
   are kept above the routes, so they are on screen again at once while the search re-runs.
+- **Map tiles come from OpenStreetMap's public tile server** (`tile.openstreetmap.org`, with the
+  "© OpenStreetMap contributors" attribution on the map), used here as a demo under its tile
+  usage policy. That policy is for light use; a deployment would use its own tile provider
+  (or a commercial one) by changing the one URL in `HomesMap.tsx`. No API key is involved.
+- **The user's location is asked for only on request and stays in the browser.** "Use my
+  location" calls the browser's geolocation API when clicked, never before; the position is
+  held in React state on the search page, so a new search and a switch of view keep it and
+  leaving the page drops it. It is never written to the URL, a request or storage, and
+  distances are worked out in the browser. Browsers only offer geolocation on a secure
+  context (HTTPS or `localhost`); elsewhere, or without the API, the control says the browser
+  could not find the location and stays disabled.
 - **No ESLint / formatter configured**, to keep the project small; types are checked with
   `tsc` and tests run under Vitest.
 
@@ -434,12 +445,14 @@ frontend/
                                 switches, error alerts
     App.test.tsx                the search page and routing, driven through the real App
     searchState.ts              search <-> page-URL query string (filters, paging, `view`,
-                                `layout`), the budget-dependent default view, form defaults, the
-                                Field request (page 1, 100 per page)
+                                `layout`), the List as every search's default view, form
+                                defaults, the Map request (page 1, 100 per page)
     searchState.test.ts
     fitGeometry.ts              the scoring model as pure geometry: price and age to x / y,
                                 clamping, 80 / 60 / 40 % contours, overlap nudging
     fitGeometry.test.ts
+    geo.ts                      straight-line distance in miles (haversine) and "3.2 mi"
+    geo.test.ts
     format.ts                   price, price per sq ft, score as a percent or to 3 decimals
                                 (rounded here only), typed money, the reason and facts lines,
                                 dates, alt text, initials, detail and map URLs
@@ -457,17 +470,20 @@ frontend/
     components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
     components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
     components/ResultsHeader.tsx  "4 homes fit · sorted by fit" (or by the chosen sort) with the range and page,
-                                and the Field | List toggle; in List a toolbar row below with
-                                Grid | Rows, Sort and Per page; in Field the "top 100 of N" note
-    components/FitField.tsx     the fit field: homes as buttons over an SVG, selection, keyboard,
-                                touch, glide, the focus card beside it; with no budget, a ghosted
-                                plot and the "Plot homes around your budget" prompt
-    components/FitBackdrop.tsx  the SVG axes, fit zones and crosshair, shared by the field and
-                                the detail page's mini field
-    components/FocusCard.tsx    the selected home: photo carousel, address, price, facts, fit,
-                                reason, "Open home", swipe to the next home
-    components/MiniFitField.tsx one home on the same field, on the detail page (no interaction)
-    components/ResultsSkeleton.tsx  six shimmering placeholders (cards or rows) before the first results
+                                and the Map | List toggle; in List a toolbar row below with
+                                Grid | Rows, Sort and Per page; in Map the "top 100 of N" note
+    components/MapView.tsx      the Map view: the map beside (under, on a phone) a panel of the
+                                same homes, the selection, "Use my location" and the distances
+    components/HomesMap.tsx     the Leaflet map (the only module that imports Leaflet):
+                                OpenStreetMap tiles, a circle marker, tooltip and popup per home,
+                                the "You are here" dot, refitting and panning
+    components/HomesMap.test.tsx  HomesMap against a mocked Leaflet
+    components/MapRow.tsx       one home in the Map's panel: rank, thumbnail, address and place,
+                                price, fit badge, distance; a select button and an "Open home" link
+    components/FitBackdrop.tsx  the SVG axes, fit zones and crosshair of the detail page's mini field
+    components/MiniFitField.tsx one home on the fit field, on the detail page (no interaction)
+    components/ResultsSkeleton.tsx  six shimmering placeholders (cards or rows), or one box the
+                                size of the map, before the first results
     components/ResultsIndex.tsx the ranked homes as a card grid or compact rows, dimmed while a search loads
     components/EmptyResults.tsx no-match state with Clear city / Widen price range /
                                 Clear keyword / Reset all filters
@@ -537,7 +553,7 @@ header, the page title and this README); the score is called **"fit"** everywher
   sentence in a `role="alert"` box that also says the rows below are from the previous
   search.
 - **Results as cards or rows**: List mode has a **Grid | Rows** switch in the toolbar under the
-  results title (a smaller segmented control like Field | List; the choice is `layout=rows` in the URL, Grid is the
+  results title (a smaller segmented control like Map | List; the choice is `layout=rows` in the URL, Grid is the
   default and unwritten, and switching it is a re-view: the typed form and page stay and no
   request is made, nor when browser Back / Forward steps across a switch). The **grid** shows three columns from 1024 px, two from 640 px, one below
   (16 px gaps, 20 from 1024 px): each card has a 4:3 photo with the card carousel, the rank
@@ -555,28 +571,60 @@ header, the page title and this README); the score is called **"fit"** everywher
   surface white. Days are counted from the response's `referenceDate`. Per page offers 6 / 12
   / 24 / 48 (default 12, so the 3- and 2-column grids fill evenly; the API's own default stays
   10 and the page sends its size explicitly).
-- **Default view**: no budget opens the List (the grid), a budget opens the Field. "A budget" means
-  a positive plain decimal (`500000`, `450000.50`); blank, `abc`, `0` and `-5` are not, so they
-  default to the List and a rejected budget never swaps the previous cards for the Field's
-  prompt. One rule decides what is on screen: the Field | List toggle takes effect at once, and
-  so does browser Back / Forward onto a search that names a different `view` (or drops it), but
-  when the URL's view changes only because the budget-derived default did (a budget added,
-  cleared or made invalid, in the sentence or the Field's panel), the screen keeps the view and
-  results it has (dimmed while loading, with the note if the request fails) and switches only
-  when a successful response arrives. The view on screen also survives a visit to a listing:
-  browser Back from its page returns to it. `view` is
-  written to the URL only when it differs from that default (`view=field` without a budget,
-  `view=list` with one), and an explicit `view` survives later searches: adding a budget on a
-  page with no `view` moves to the Field, `/?targetBudget=500000&view=list` stays List, and
-  clearing the budget with its `x` from the default Field returns to the List. The sentence's `x`
-  and the empty state's Clear city / Widen price range / Clear keyword keep an explicit `view`;
+- **Default view**: every search opens in the List (the grid), budget or not. `view=map` is
+  written to the URL only when the Map is chosen, and it survives later searches: the
+  sentence's `x` and the empty state's Clear city / Widen price range / Clear keyword keep it;
   **Clear** and the empty state's **Reset all filters** start over, so they drop it and the new
-  search opens in its own default (the List, since no budget is left). The Field |
-  List toggle is always shown.
-- **The fit field** (the default view once a budget is set; the toggle in the results header
-  changes the view without touching the typed form). It plots
-  every match by price against the budget and by days listed, and its geometry **is** the
-  scoring model in `backend/app/scoring.py`, so the picture cannot disagree with the numbers:
+  search opens in the List. The view on screen is always the URL's: the Map | List toggle takes
+  effect at once, and so does browser Back / Forward onto a search with a different `view`; a
+  listing's page and browser Back return to the view that was on screen, because it is in the
+  URL they return to. `view=field` from an old link is read as no view (the List). The Map |
+  List toggle is always shown, and switching is a re-view: same filters, the URL's List paging,
+  the typed form untouched.
+- **The Map** (`view=map`): every home the response holds, plotted on a real, pannable
+  OpenStreetMap map (Leaflet, in `HomesMap.tsx`, the one module that imports it), beside a
+  panel listing the same homes.
+  - **Markers** are circles: signal fill with an ink hairline; the selected home is ink, larger
+    and drawn on top. Hovering shows its rank and address ("01 · 456 Oak Ave"); clicking selects
+    it and opens a popup with the address, place, price, fit and (once located) the distance,
+    and an **Open home →** link to the listing. Leaflet's default marker icon is never used (its
+    PNGs do not survive Vite's bundling), so there are no image markers at all.
+  - The map **fits** all the homes (and the user, once located) with padding when it first
+    draws and whenever the set of homes or the user's position changes, never on a selection, so
+    picking a home keeps the user's own pan and zoom; a selection pans only when its marker is
+    outside the view. The map container is focusable and keeps Leaflet's own keyboard panning
+    and zooming; tiles carry the "© OpenStreetMap contributors" attribution. If Leaflet cannot
+    draw, a hairline box says "Map could not be drawn" and the panel still works.
+  - The **panel** starts with "Use my location", then "By fit" (or "Nearest first") over the
+    homes as dense rows: rank, a small thumbnail, address and place, price, the fit badge and,
+    once located, "3.2 mi". Each row is a button that selects its home on the map (the row gets
+    an ink hairline and `aria-current`); selecting a marker scrolls its row into view (instantly
+    under `prefers-reduced-motion`). Each row also has its own **Open home →** link, so the
+    keyboard path to a listing never needs the map.
+  - **Use my location** asks the browser only when clicked, for a coarse fix (no high accuracy,
+    up to a minute old, 10 s timeout). While it waits the line reads "Finding you…" and the
+    button is disabled. Located, a cobalt **You are here** dot (its ring pulses, and holds still under
+    reduced motion) joins the map, the map refits to include it, every row and popup shows the
+    straight-line distance in miles (one decimal; under a tenth of a mile reads "0.1 mi"), the
+    rows reorder nearest first and "Distances from your location" shows with a **Forget** button
+    that undoes all of it. Declined reads "Location access was declined. Allow it in the browser
+    to see distances."; a timeout or no fix reads "Your browser could not find your location.",
+    which is also shown, with the button disabled, when the browser has no geolocation or the
+    page is not a secure context. The map stays usable in every state. The position lives only
+    in the search page's React state (see section 6).
+  - The Map requests `page=1&pageSize=100` (the API's cap), ranked by fit, in one call; the URL
+    keeps the List's `page` and `pageSize`, so switching back restores them, and over 100
+    matches the header says "Showing the top 100 of N homes". The Map needs no budget: without
+    one each home's fit is the API's recency-only score. If the Map's request fails right after
+    a switch from the List, it plots the List page kept from the previous search and the header
+    says how many and which ("Showing the 6 homes from your previous search, ranked 7–12 of 12");
+    while its own request is still loading, nothing is plotted.
+  - **Layout**: from 768 px the map is on the left (about 60 %) and the panel on the right,
+    together `min(70vh, 760px)` tall, the panel scrolling on its own; on a phone the map is on
+    top (55vh, at least 320 px) and the panel below it.
+- **Mini fit field** (the detail page's "Why it fits"): this home plotted by price against the
+  budget and by days listed, on a drawing whose geometry **is** the scoring model in
+  `backend/app/scoring.py`, so the picture cannot disagree with the numbers:
   - **x** is price relative to the target budget, Δ = (price − budget) / budget, from −50 % to
     +50 % (the budget tolerance; beyond it the budget score is 0, so such a home sits on the
     edge with an outward arrow). The centre line is your budget.
@@ -588,48 +636,11 @@ header, the page title and this README); the score is called **"fit"** everywher
     window, the contour for fit *c* is the V `days = 600·(1 − c) − 840·|Δ|`, clipped to the
     plot (80 %: apex at 120 days, reaching the top at |Δ| = 14.3 %). A home inside a zone has
     at least that fit.
-  - Homes are 14 px circles: cobalt under budget, signal over, ink exact. The top three carry
-    their percent; hovering or focusing any home shows its percent and selects it (signal
-    ring). Homes closer than 16 px are nudged apart deterministically (sorted by key, never
-    more than 12 px), so near-twins like A2 and B8 stay individually clickable. In a crowded
-    field a nudge can put a home a few pixels across a zone line, but its exact fit is always
-    in its label, its accessible name and the focus card.
-  - **Without a budget** (only reachable by choosing Field) there is nothing to plot against:
-    the backdrop is ghosted (crosshair and zone lines in hairline, no labels, no homes) and a
-    panel on it asks "Plot homes around your budget" with an inline money input (placeholder
-    `500000`, a plain number the API accepts; accessible
-    name "Budget to plot around", never the sentence's "Target budget (USD)") and an ink "Show
-    fit" button. Submitting is a re-filter like the sentence's own: the sentence's budget blank
-    fills in, the URL gains `targetBudget`, the search starts again from page 1 and the Field
-    draws. The focus card area says "Set a budget to compare homes." Once a budget lands the
-    panel's input is emptied, so it is blank (like the sentence's budget) whenever the Field is
-    without one again; a rejected budget leaves it as typed, to be corrected.
-  - **Axis labels stay clear of homes**: homes spill up to 12 px past the plot edge (their
-    centres never leave it), so the age labels ("listed today", "60 days", "120 days", "180+
-    days"; "today", "60d", "120d", "180d+" on a phone) sit in a left margin outside the plot,
-    and the zone and budget labels sit further above and below it.
-  - It is an SVG (axes, zones, crosshair, labels in Geist Mono) with the homes as absolutely
-    positioned HTML `<button>`s over it, so each is a real control. Each button's name reads
-    "456 Oak Ave, $525,000, 84% fit, $25,000 over budget, listed 53 days ago"; a visually
-    hidden summary precedes the field. Tab visits the homes in rank order; Arrow keys move the
-    selection, Home / End jump to the best / worst fit, Enter opens the detail page; on touch
-    the first tap selects and the second opens. A **focus card** beside the field (below it on
-    phones, where swiping the card moves to the next / previous home) shows the selected home,
-    with the best fit selected at first. The List view is the complete alternative.
-  - The Field requests `page=1&pageSize=100` (the API's cap) in one call; the URL keeps the
-    List view's `page` and `pageSize`, so toggling back restores them, and over 100 matches
-    the header says "Showing the top 100 of N homes". Motion is purposeful and off under
-    `prefers-reduced-motion`: homes glide (400 ms, a Web Animation, because React moving a
-    reordered button in the DOM cancels a CSS transition) to their new places when results
-    change, new homes fade in, and the crosshair pulses once when a budget first appears.
-  - The detail page's "Why it fits" has a **mini fit field** with this home against the same
-    zones (only its age, with no budget).
-  Extra text pairings on the field, measured: ink-muted on the white plot 6.7:1, cobalt-ink
-  6.9:1, signal-ink 5.6:1, paper on the ink percent tags 16.1:1; the signal ring and dot on
-  white are 3.1:1 (non-text marks, doubled by the focus card and the button names).
+  - Without a budget only its age is drawn. Text pairings on the white plot, measured:
+    ink-muted 6.7:1, cobalt-ink 6.9:1, signal-ink 5.6:1.
 - **Results header, paging and footer**: the header is two rows. The first is "4 homes fit ·
   sorted by fit" (or "No homes fit these filters") with the range and page in small mono, and
-  the Field | List toggle at the right. In List a second row, under a hairline, holds the
+  the Map | List toggle at the right; the Map keeps to that one row. In List a second row, under a hairline, holds the
   smaller Grid | Rows toggle on the left and the Sort and Per page selects (small mono labels,
   each select as wide as its chosen option) on the right. **Previous / Next** sit centred under
   the results, with arrows, only when there is more than one page; paging scrolls back to the
@@ -646,11 +657,16 @@ header, the page title and this README); the score is called **"fit"** everywher
   address and the listing's coordinates (they are in the embed URL) but no referrer
   (`referrerpolicy="no-referrer"`). Offline, or if openstreetmap.org is unreachable, the
   frame shows the browser's own error page instead of a map; the coordinates and the "Open
-  larger map" link under it are plain text and always remain.
+  larger map" link under it are plain text and always remain. The search page's Map fetches
+  its tiles from tile.openstreetmap.org, which sees the IP address, the page's origin and which
+  tiles were drawn, so the area being looked at. Once the user asks to be located the map
+  refits to include them, so the tiles it then fetches show that server roughly which area
+  they are in; the position itself is never sent anywhere.
 - **Location map**: the detail page embeds OpenStreetMap's own embed page in a sandboxed,
   lazy-loaded `<iframe>` (street-level bounding box, marker on the listing; drag to pan,
-  scroll or buttons to zoom). No library, API key or dependency, and no tile-usage policy of
-  our own to honour. The frame shimmers until the iframe loads, then fades in.
+  scroll or buttons to zoom). No library or API key on this page, and no tile-usage policy of
+  our own to honour (the search page's Map is the one place Leaflet is used). The frame
+  shimmers until the iframe loads, then fades in.
 - **Photo carousels**: the detail page shows one large 4:3 (3:2 from 768 px) stage that slides
   between the listing's seven photos, with 44 px paper-filled arrows, a mono caption and
   "3 of 7" pill, a thumbnail strip that scrolls inside itself, ArrowLeft / ArrowRight / Home /
@@ -663,8 +679,10 @@ header, the page title and this README); the score is called **"fit"** everywher
   link is stretched over it and an empty, non-focusable link overlays the photo (so
   middle-click, the context menu and the URL preview work there too), and no button sits
   inside an `<a>`. The slide animation is off under `prefers-reduced-motion`.
-- **Motion**: only the carousel slide and the loading shimmer, both off under
-  `prefers-reduced-motion`.
+- **Motion**: the carousel slide, the loading shimmer and the "You are here" ring, all off
+  under `prefers-reduced-motion`; a selected marker's row scrolls into view smoothly, or
+  instantly under that preference. Leaflet's own pan and zoom animations are left as Leaflet
+  draws them.
 - **Skeleton loading**: until the first results arrive, six placeholders in the shape of the
-  chosen layout (cards or rows), hairline with a slow left-to-right shimmer; a later search
-  dims the homes on screen to 55 % instead. Photos shimmer the same way until loaded, then fade in over 200 ms.
+  chosen layout (cards or rows), or in the Map one hairline box the size of the map, with a slow
+  left-to-right shimmer; a later search dims the homes on screen (the Map's panel) to 55 % instead. Photos shimmer the same way until loaded, then fade in over 200 ms.

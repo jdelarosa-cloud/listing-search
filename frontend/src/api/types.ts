@@ -58,7 +58,7 @@ export interface SearchResponse {
   page: number;
   pageSize: number;
   totalPages: number;
-  /** The order the items are in (a Field response is always "fit"). */
+  /** The order the items are in (a Map response is always "fit"). */
   sort: SortOption;
   referenceDate: string;
 }
