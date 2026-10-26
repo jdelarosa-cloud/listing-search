@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { FocusEvent, FormEvent, ReactNode } from "react";
 
 import type { SearchFormValues } from "../api/types";
 import { formatMoneyText } from "../format";
+import { useFloatingPlacement } from "../hooks/useFloatingPlacement";
 import { describeFilter, type FilterField } from "../searchState";
 import { AutoSizeInput } from "./AutoSizeInput";
+import { LocationBlank } from "./LocationBlank";
 
 interface SearchSentenceProps {
   values: SearchFormValues;
@@ -29,7 +31,7 @@ interface BlankSpec {
 // Money blanks open the number pad (decimal). It has no "$", "k" or "m", so the blank draws a "$"
 // while focused and a tray of k / m buttons (MoneySuffixTray) sets the suffix instead.
 const BLANKS: Record<FilterField, BlankSpec> = {
-  city: { name: "city", label: "City", placeholder: "anywhere", inputMode: "text" },
+  location: { name: "location", label: "Location", placeholder: "anywhere", inputMode: "text" },
   targetBudget: { name: "targetBudget", label: "Target budget (USD)", placeholder: "any budget", inputMode: "decimal", money: true },
   minBedrooms: { name: "minBedrooms", label: "Min bedrooms", placeholder: "any", inputMode: "numeric" },
   minPrice: { name: "minPrice", label: "Min price (USD)", placeholder: "no minimum", inputMode: "decimal", money: true },
@@ -61,13 +63,6 @@ export function withMoneySuffix(value: string, suffix: MoneySuffix): string {
   return parsed.base + (parsed.suffix === suffix ? "" : suffix);
 }
 
-const TRAY_EDGE_PX = 8;
-/** The tray's 0.375rem margin from the blank (see .blank__tray). */
-const TRAY_GAP_PX = 6;
-
-/** "left" and "right" align the tray to that side of the blank; a number pins it that many px from the blank's left edge. */
-type TrayPlacement = "left" | "right" | number;
-
 interface MoneySuffixTrayProps {
   value: string;
   onPick: (value: string) => void;
@@ -78,52 +73,10 @@ interface MoneySuffixTrayProps {
  * focus off the input, or the phone's number pad would close.
  */
 function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
-  const tray = useRef<HTMLSpanElement>(null);
-  const [placement, setPlacement] = useState<TrayPlacement>("left");
-  const [side, setSide] = useState<"below" | "above">("below");
+  const { ref: tray, alignRight, style, side } = useFloatingPlacement<HTMLSpanElement>([value]);
   const scalable = parseScalableMoney(value);
   const current = scalable?.suffix ?? null;
   const canScale = scalable !== null;
-
-  // Horizontal: left-aligned to the blank if that fits the viewport, else right-aligned, else pinned to the viewport's
-  // left margin. Vertical: below the blank unless that would cover the form's action row (the phone's decimal pad has no
-  // return key, so "Find homes" is how it submits) or run past the visible viewport (the keyboard shrinks the visual
-  // one), in which case above it. Re-evaluated when the blank is resized (the typed text changes its width and the
-  // sentence's wrapping, after this effect has run), on window resize / rotation and as the visual viewport moves.
-  useLayoutEffect(() => {
-    const element = tray.current;
-    const blank = element?.parentElement;
-    if (!element || !blank) return;
-    const place = () => {
-      const viewport = document.documentElement.clientWidth || window.innerWidth;
-      const blankRect = blank.getBoundingClientRect();
-      const trayRect = element.getBoundingClientRect();
-      const width = trayRect.width;
-      if (blankRect.left + width <= viewport - TRAY_EDGE_PX) setPlacement("left");
-      else if (blankRect.right - width >= TRAY_EDGE_PX) setPlacement("right");
-      else setPlacement(TRAY_EDGE_PX - blankRect.left);
-
-      const visual = window.visualViewport;
-      let limit = visual ? visual.offsetTop + visual.height : window.innerHeight;
-      const actions = blank.closest("form")?.querySelector(".sentence-actions")?.getBoundingClientRect();
-      if (actions && (actions.width > 0 || actions.height > 0)) limit = Math.min(limit, actions.top);
-      const trayBottomIfBelow = blankRect.bottom + TRAY_GAP_PX + trayRect.height;
-      setSide(limit > 0 && trayBottomIfBelow > limit ? "above" : "below");
-    };
-    place();
-    window.addEventListener("resize", place);
-    const visual = window.visualViewport;
-    visual?.addEventListener("resize", place);
-    visual?.addEventListener("scroll", place);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    observer?.observe(blank);
-    return () => {
-      window.removeEventListener("resize", place);
-      visual?.removeEventListener("resize", place);
-      visual?.removeEventListener("scroll", place);
-      observer?.disconnect();
-    };
-  }, [value]);
 
   // If the value changes (Back / Forward) so the focused button becomes disabled, give focus back to the input.
   useLayoutEffect(() => {
@@ -138,8 +91,8 @@ function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
   ];
   return (
     <span
-      className={placement === "right" ? "blank__tray blank__tray--right" : "blank__tray"}
-      style={typeof placement === "number" ? { left: `${placement}px` } : undefined}
+      className={alignRight ? "blank__tray blank__tray--right" : "blank__tray"}
+      style={style}
       data-side={side}
       ref={tray}
       onPointerDown={(event) => event.preventDefault()}
@@ -176,6 +129,18 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
     const value = values[name];
     const invalid = errors[name] !== undefined;
     const filled = value.trim() !== "";
+    const inputProps = {
+      id: name,
+      name,
+      type: "text",
+      inputMode: spec.inputMode,
+      "aria-label": spec.label,
+      "aria-invalid": invalid ? (true as const) : undefined,
+      "aria-describedby": invalid ? errorsId : undefined,
+      autoComplete: "off",
+      value,
+      placeholder: spec.placeholder,
+    };
     return (
       <span
         className="blank"
@@ -189,21 +154,11 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
             : undefined
         }
       >
-        <AutoSizeInput
-          id={name}
-          name={name}
-          type="text"
-          inputMode={spec.inputMode}
-          aria-label={spec.label}
-          aria-invalid={invalid ? true : undefined}
-          aria-describedby={invalid ? errorsId : undefined}
-          autoComplete="off"
-          value={value}
-          placeholder={spec.placeholder}
-          display={spec.money ? formatMoneyText(value) : undefined}
-          prefix={spec.money ? "$" : undefined}
-          onChange={(event) => onChange({ ...values, [name]: event.target.value })}
-        />
+        {name === "location" ? (
+          <LocationBlank {...inputProps} onChange={(next) => onChange({ ...values, [name]: next })} />
+        ) : (
+          <AutoSizeInput {...inputProps} display={spec.money ? formatMoneyText(value) : undefined} prefix={spec.money ? "$" : undefined} onChange={(event) => onChange({ ...values, [name]: event.target.value })} />
+        )}
         {spec.money && trayFor === name && <MoneySuffixTray value={value} onPick={(next) => onChange({ ...values, [name]: next })} />}
         {filled && (
           <button
@@ -226,7 +181,7 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
   return (
     <form className="sentence-form" onSubmit={handleSubmit} aria-label="Search listings" noValidate>
       <p className="sentence sentence--lead">
-        Show me homes in {blank("city")} around {blank("targetBudget")} <span className="sentence__unit">with {blank("minBedrooms")}+ bedrooms.</span>
+        Show me homes in {blank("location")} around {blank("targetBudget")} <span className="sentence__unit">with {blank("minBedrooms")}+ bedrooms.</span>
       </p>
       <p className="sentence sentence--minor">
         <em>Priced from</em> {blank("minPrice")} <em>to</em> {blank("maxPrice")}, <em>mentioning</em> {blank("keyword")}.

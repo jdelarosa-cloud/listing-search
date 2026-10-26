@@ -1,0 +1,22 @@
+{
+  "counties": [
+    {
+      "name": "Fairfax County",
+      "state": "VA",
+      "zips": ["20151", "20190", "22030", "22150", "22151", "22180"]
+    },
+    {
+      "name": "Prince William County",
+      "state": "VA",
+      "zips": ["20110"]
+    }
+  ],
+  "regions": [
+    {
+      "name": "Northern Virginia",
+      "state": "VA",
+      "aliases": ["NoVA", "NOVA", "N. Virginia"],
+      "counties": ["Fairfax County", "Prince William County"]
+    }
+  ]
+}

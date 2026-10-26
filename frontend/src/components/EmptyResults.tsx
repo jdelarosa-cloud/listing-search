@@ -18,14 +18,14 @@ const NO_FILTERS: Partial<SearchFormValues> = Object.fromEntries(FILTER_FIELDS.m
 export function EmptyResults({ request, onSearch }: EmptyResultsProps) {
   const isSet = (field: keyof SearchFormValues) => request[field].trim() !== "";
   const actions: Array<[string, Partial<SearchFormValues>, SearchWithOptions?]> = [];
-  if (isSet("city")) actions.push(["Clear city", { city: "" }]);
+  if (isSet("location")) actions.push(["Clear location", { location: "" }]);
   if (isSet("minPrice") || isSet("maxPrice")) actions.push(["Widen price range", { minPrice: "", maxPrice: "" }]);
   if (isSet("keyword")) actions.push(["Clear keyword", { keyword: "" }]);
   actions.push(["Reset all filters", NO_FILTERS, { startOver: true }]);
 
   return (
     <div className="empty-state">
-      <h2>{request.city.trim() === "" ? "No homes fit yet." : `No homes in ${request.city.trim()} fit yet.`}</h2>
+      <h2>{request.location.trim() === "" ? "No homes fit yet." : `No homes in ${request.location.trim()} fit yet.`}</h2>
       <p>Nothing listed right now fits all of the filters, so try loosening one.</p>
       <div className="empty-state__actions">
         {actions.map(([label, changes, options]) => (

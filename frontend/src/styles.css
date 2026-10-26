@@ -230,6 +230,68 @@ select:focus-visible,
   margin-bottom: 0.375rem;
 }
 
+/* The place suggestions under a focused Location blank. Placed like the tray (see useFloatingPlacement). */
+.blank__listbox {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  min-width: min(18rem, calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
+  max-height: min(20rem, 50vh);
+  margin: 0.375rem 0 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-style: normal;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+}
+
+.blank__listbox--right {
+  right: 0;
+  left: auto;
+}
+
+.blank__listbox[data-side="above"] {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 0.375rem;
+}
+
+.blank__option {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.625rem;
+  color: var(--ink);
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.blank__option[aria-selected="true"] {
+  background: var(--surface);
+  border-color: var(--cobalt);
+}
+
+.blank__option-detail {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.blank__option-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
 .blank__suffix {
   min-width: 2.75rem;
   min-height: 2.75rem;

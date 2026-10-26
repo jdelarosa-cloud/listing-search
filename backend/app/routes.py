@@ -1,4 +1,4 @@
-"""HTTP layer: GET /api/listings and GET /api/listings/{source}/{id}.
+"""HTTP layer: GET /api/listings, GET /api/listings/{source}/{id} and GET /api/places.
 
 Query parameters are taken as raw strings so that validation.py owns every
 parsing rule and can report all problems in one response.
@@ -12,8 +12,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from .scoring import ScoredListing, score_listing
+from .places import suggest
 from .search import search_listings
-from .validation import parse_search_query, parse_target_budget
+from .validation import parse_places_query, parse_search_query, parse_target_budget
 
 PHOTOS_URL_PATH = "/api/photos"  # main.py mounts the photos directory here
 
@@ -55,6 +56,7 @@ def get_listings(
     max_price: str | None = Query(None, alias="maxPrice"),
     min_bedrooms: str | None = Query(None, alias="minBedrooms"),
     city: str | None = Query(None),
+    location: str | None = Query(None),
     keyword: str | None = Query(None),
     target_budget: str | None = Query(None, alias="targetBudget"),
     page: str | None = Query(None),
@@ -67,6 +69,7 @@ def get_listings(
             "maxPrice": max_price,
             "minBedrooms": min_bedrooms,
             "city": city,
+            "location": location,
             "keyword": keyword,
             "targetBudget": target_budget,
             "page": page,
@@ -75,7 +78,9 @@ def get_listings(
         }
     )
     reference_date = request.app.state.reference_date_provider()
-    result = search_listings(request.app.state.listings, query, reference_date)
+    result = search_listings(
+        request.app.state.listings, query, reference_date, request.app.state.gazetteer
+    )
     return {
         "items": [serialize(item) for item in result.items],
         "total": result.total,
@@ -101,3 +106,13 @@ def get_listing(
     reference_date = request.app.state.reference_date_provider()
     scored = ScoredListing(listing, score_listing(listing, budget, reference_date))
     return {**serialize(scored), "referenceDate": reference_date.isoformat(), "targetBudget": budget}
+
+
+@router.get("/places")
+def get_places(
+    request: Request,
+    q: str | None = Query(None),
+    limit: str | None = Query(None),
+) -> dict[str, Any]:
+    text, count = parse_places_query(q, limit)
+    return {"items": [c.to_json() for c in suggest(request.app.state.place_candidates, text, count)]}

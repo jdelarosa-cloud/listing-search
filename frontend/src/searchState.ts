@@ -128,14 +128,14 @@ export const EMPTY_FORM: SearchFormValues = {
   minPrice: "",
   maxPrice: "",
   minBedrooms: "",
-  city: "",
+  location: "",
   keyword: "",
   targetBudget: "",
   pageSize: DEFAULT_PAGE_SIZE,
 };
 
 /** The form's filter inputs, in the order they appear in a query string (page size and page are handled apart). */
-export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "keyword", "targetBudget"] as const;
+export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "location", "keyword", "targetBudget"] as const;
 
 /** The filters that hold dollars, which accept "60k"-style shorthand. */
 export const MONEY_FIELDS = ["targetBudget", "minPrice", "maxPrice"] as const;
@@ -226,7 +226,8 @@ export function filterKey(request: SearchRequest): string {
 export function requestFromSearchParams(params: URLSearchParams): SearchRequest {
   const request: SearchRequest = { ...EMPTY_FORM, page: 1, sort: DEFAULT_SORT };
   for (const field of FILTER_FIELDS) {
-    const value = params.get(field) ?? "";
+    // An old link says `city=`; `location` wins when both are present.
+    const value = params.get(field) ?? (field === "location" ? params.get("city") : null) ?? "";
     request[field] = isMoneyField(field) ? normalizeMoney(value) : value;
   }
   const pageSize = params.get("pageSize");
@@ -247,7 +248,7 @@ export function formFromRequest(request: SearchRequest): SearchFormValues {
 export type FilterField = (typeof FILTER_FIELDS)[number];
 
 const FILTER_LABELS: Record<FilterField, (value: string) => string> = {
-  city: (value) => value,
+  location: (value) => `In ${value}`,
   targetBudget: (value) => `Near ${formatMoneyText(value)}`,
   minPrice: (value) => `From ${formatMoneyText(value)}`,
   maxPrice: (value) => `Up to ${formatMoneyText(value)}`,
@@ -265,6 +266,7 @@ const ERROR_LABELS: Record<string, string> = {
   minPrice: "Min price",
   maxPrice: "Max price",
   minBedrooms: "Min bedrooms",
+  location: "Location",
   city: "City",
   keyword: "Keyword",
   page: "Page",

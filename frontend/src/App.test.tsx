@@ -182,10 +182,43 @@ describe("App", () => {
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1");
   });
 
+  it("reads a legacy city= link into the Location blank, searches with location, and rewrites the URL to location", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(page([listing({})])));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?city=Reston&pageSize=6");
+
+    await screen.findByText("123 Main St");
+    expect(screen.getByLabelText("Location")).toHaveValue("Reston");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=6&page=1");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?location=Reston&pageSize=6"));
+  });
+
+  it("prefers location over a legacy city in the same link", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([listing({})]))));
+    renderApp("/?city=Reston&location=Vienna");
+    await screen.findByText("123 Main St");
+    expect(screen.getByLabelText("Location")).toHaveValue("Vienna");
+  });
+
+  it("names the Location blank when the API rejects it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: () => Promise.resolve({ error: "validation_error", details: [{ field: "location", message: "location can name at most 10 places" }] }),
+      }),
+    );
+    renderApp("/?location=a");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Location can name at most 10 places");
+  });
+
   it("shows the Springfield / 500000 search as four cards in ranked order with their match badges", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
 
     await screen.findByText("456 Oak Ave");
     expect(cards().map((card) => within(card).getByRole("heading").textContent)).toEqual([
@@ -195,7 +228,7 @@ describe("App", () => {
       "123 Main St, Apt 4B",
     ]);
     expect(cards().map((card) => card.querySelector(".fit-badge__value")?.textContent)).toEqual(["85% fit", "83% fit", "77% fit", "77% fit"]);
-    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?location=Springfield&targetBudget=500000");
   });
 
   it("sends the typed filters, trimmed, and resets to page 1 on a new search", async () => {
@@ -209,7 +242,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=2"));
 
-    await user.type(screen.getByLabelText("City"), "  Reston ");
+    await user.type(screen.getByLabelText("Location"), "  Reston ");
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
     await user.selectOptions(screen.getByLabelText("Per page"), "24");
@@ -217,9 +250,9 @@ describe("App", () => {
 
     // A budget leaves the view alone: the List asks for the chosen page size.
     await waitFor(() =>
-      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=3&city=Reston&targetBudget=500000&pageSize=24&page=1"),
+      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=3&location=Reston&targetBudget=500000&pageSize=24&page=1"),
     );
-    expect(currentLocation()).toBe("/?minBedrooms=3&city=Reston&targetBudget=500000&pageSize=24");
+    expect(currentLocation()).toBe("/?minBedrooms=3&location=Reston&targetBudget=500000&pageSize=24");
   });
 
   it("writes each search and page change to the URL", async () => {
@@ -231,25 +264,25 @@ describe("App", () => {
     await screen.findByText("123 Main St");
     expect(currentLocation()).toBe("/?view=list");
 
-    await user.type(screen.getByLabelText("City"), " Springfield ");
+    await user.type(screen.getByLabelText("Location"), " Springfield ");
     await user.type(screen.getByLabelText("Target budget (USD)"), "500000");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000"));
+    await waitFor(() => expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000"));
 
     await screen.findByText("123 Main St");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&page=2"));
+    await waitFor(() => expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&page=2"));
   });
 
   it("starts from the search in the URL: the form is filled in and that page is requested", async () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(page([listing({})], { page: 2, total: 12, totalPages: 3, pageSize: 5 })));
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    renderApp("/?location=Springfield&targetBudget=500000&pageSize=6&page=2");
 
     await screen.findByText("123 Main St");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
     expect(screen.getByLabelText("Per page")).toHaveValue("6");
     expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
@@ -308,24 +341,24 @@ describe("App", () => {
   it("re-runs the search and restores its filters on browser Back", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation((url: string) => {
-      const city = new URL(url, "http://localhost").searchParams.get("city") ?? "anywhere";
+      const city = new URL(url, "http://localhost").searchParams.get("location") ?? "anywhere";
       return Promise.resolve(ok(page([listing({ address: `House in ${city}` })])));
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Reston");
+    renderApp("/?location=Reston");
     await screen.findByText("House in Reston");
 
-    await user.clear(screen.getByLabelText("City"));
-    await user.type(screen.getByLabelText("City"), "Vienna");
+    await user.clear(screen.getByLabelText("Location"));
+    await user.type(screen.getByLabelText("Location"), "Vienna");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     await screen.findByText("House in Vienna");
 
     await user.click(screen.getByRole("button", { name: "Browser back" }));
 
     expect(await screen.findByText("House in Reston")).toBeInTheDocument();
-    expect(screen.getByLabelText("City")).toHaveValue("Reston");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=12&page=1");
+    expect(screen.getByLabelText("Location")).toHaveValue("Reston");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=12&page=1");
   });
 
   it("shows validation errors from the API next to the field and in a summary", async () => {
@@ -426,7 +459,7 @@ describe("App", () => {
       .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }]));
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     await user.clear(screen.getByLabelText("Target budget (USD)"));
@@ -434,7 +467,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     await screen.findByRole("alert");
 
-    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(within(cards()[0]).getByRole("link")).toHaveAttribute("href", "/listing/MLS_A/A2?location=Springfield&targetBudget=500000");
   });
 
   it("opens a listing from its card, and the back link returns to the same filtered results and page", async () => {
@@ -444,13 +477,13 @@ describe("App", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    renderApp("/?location=Springfield&targetBudget=500000&pageSize=6&page=2");
     await screen.findByText("456 Oak Ave");
 
     await user.click(within(cards()[0]).getByRole("link"));
 
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?location=Springfield&targetBudget=500000&pageSize=6&page=2");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings/MLS_A/A2?targetBudget=500000");
     expect(screen.getByRole("img", { name: "Exterior of 456 Oak Ave, Springfield" })).toBeInTheDocument();
     expect(screen.getByText("1 of 7")).toBeInTheDocument();
@@ -458,9 +491,9 @@ describe("App", () => {
     await user.click(screen.getByRole("link", { name: "Back to your 14 homes" }));
 
     await screen.findByRole("list", { name: "Listings" });
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
     expect(screen.getByText(/Page 2 of 4/)).toBeInTheDocument();
   });
@@ -470,7 +503,7 @@ describe("App", () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     const card = cards()[0];
     const before = currentLocation();
@@ -493,25 +526,25 @@ describe("App", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.startsWith("/api/listings/MLS_A/A2") ? A2_DETAIL : SPRINGFIELD_500K))));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     await user.click(within(cards()[0]).getByRole("link", { name: "456 Oak Ave" }));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?location=Springfield&targetBudget=500000");
 
     await user.click(screen.getByRole("link", { name: "Back to your 4 homes" }));
     await screen.findByRole("list", { name: "Listings" });
 
     await user.click(photoLink(cards()[0]));
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?location=Springfield&targetBudget=500000");
   });
 
   it("does not open the listing from the click that follows a swipe, but does from the next tap", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => Promise.resolve(ok(url.startsWith("/api/listings/MLS_A/A2") ? A2_DETAIL : SPRINGFIELD_500K))));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     const card = cards()[0];
     const before = currentLocation();
@@ -535,7 +568,7 @@ describe("App", () => {
   it("makes the card photo a real link that shares the address link's href, is not focusable and is hidden from screen readers", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     for (const card of cards()) {
@@ -559,7 +592,7 @@ describe("App", () => {
     }
     vi.stubGlobal("Image", ImageSpy);
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     for (const card of cards()) {
@@ -689,7 +722,7 @@ describe("App", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     renderApp();
-    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.type(screen.getByLabelText("Location"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -710,13 +743,13 @@ describe("App", () => {
 
     renderApp();
     await screen.findByText("123 Main St");
-    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.type(screen.getByLabelText("Location"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toContain("city=Reston"));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toContain("location=Reston"));
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
 
-    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Location")).toHaveValue("");
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1"));
     expect(currentLocation()).toBe("/");
   });
@@ -732,7 +765,7 @@ const SAMPLE_HOMES: ListingResult[] = [
 /** Stands in for the API over SAMPLE_HOMES: filters by city only, and pages like the real one. */
 function sampleApi(url: string): Promise<Response> {
   const params = new URL(url, "http://localhost").searchParams;
-  const city = params.get("city");
+  const city = params.get("location");
   const pageSize = Number(params.get("pageSize"));
   const pageNumber = Number(params.get("page"));
   const matches = city === null ? SAMPLE_HOMES : SAMPLE_HOMES.filter((home) => home.city === city);
@@ -751,7 +784,7 @@ describe("App results header, loading and empty states", () => {
   it("shows each match as a whole percent with a bar, keeping the exact score for hover and screen readers", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     const first = within(cards()[0]);
@@ -777,7 +810,7 @@ describe("App results header, loading and empty states", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
 
     expect(await screen.findByRole("heading", { level: 2, name: "4 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(screen.getByText("Showing 1–4 of 4 results · Page 1 of 1")).toBeInTheDocument();
@@ -786,7 +819,7 @@ describe("App results header, loading and empty states", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove filter/ })).not.toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("City"), "Vienna");
+    await user.type(screen.getByLabelText("Location"), "Vienna");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     expect(await screen.findByRole("heading", { level: 2, name: "1 home fits · sorted by fit" })).toBeInTheDocument();
   });
@@ -794,12 +827,12 @@ describe("App results header, loading and empty states", () => {
   it("shows a × after each filled blank, in sentence order, named by the filter it removes", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([listing({})]))));
 
-    renderApp("/?minPrice=400000&maxPrice=600000&minBedrooms=3&city=Springfield&keyword=pets&targetBudget=500000");
+    renderApp("/?minPrice=400000&maxPrice=600000&minBedrooms=3&location=Springfield&keyword=pets&targetBudget=500000");
 
     await screen.findByText("123 Main St");
     const clears = screen.getAllByRole("button", { name: /^Remove filter/ });
     expect(clears.map((clear) => clear.getAttribute("aria-label"))).toEqual([
-      "Remove filter: Springfield",
+      "Remove filter: In Springfield",
       "Remove filter: Near $500,000",
       "Remove filter: 3+ beds",
       "Remove filter: From $400,000",
@@ -822,20 +855,20 @@ describe("App results header, loading and empty states", () => {
     expect(screen.getByRole("button", { name: "Remove filter: “pool”" })).toBeInTheDocument();
   });
 
-  it("clicking the × after the city searches again without the city, from page 1, and clears the City input", async () => {
+  it("clicking the × after the location searches again without the location, from page 1, and clears the Location input", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByRole("heading", { level: 2, name: "4 homes fit · sorted by fit" });
 
-    await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
+    await user.click(screen.getByRole("button", { name: "Remove filter: In Springfield" }));
 
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=12&page=1");
     expect(currentLocation()).toBe("/?targetBudget=500000");
-    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Location")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
   });
 
@@ -843,14 +876,14 @@ describe("App results header, loading and empty states", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByRole("heading", { level: 2, name: "4 homes fit · sorted by fit" });
 
-    await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
+    await user.click(screen.getByRole("button", { name: "Remove filter: In Springfield" }));
 
-    expect(screen.getByLabelText("City")).toHaveFocus();
+    expect(screen.getByLabelText("Location")).toHaveFocus();
     await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
-    expect(screen.getByLabelText("City")).toHaveFocus();
+    expect(screen.getByLabelText("Location")).toHaveFocus();
   });
 
   it("clearing a blank from a later page starts again from page 1 with the other filters", async () => {
@@ -858,16 +891,16 @@ describe("App results header, loading and empty states", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Reston&targetBudget=500000&pageSize=6&page=2");
+    renderApp("/?location=Reston&targetBudget=500000&pageSize=6&page=2");
     await screen.findByText("7 Reston Pkwy");
 
     await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
 
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=6&page=1"));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=6&page=1"));
     expect(await screen.findByText("Showing 1–6 of 7 results · Page 1 of 2")).toBeInTheDocument();
-    expect(currentLocation()).toBe("/?city=Reston&pageSize=6");
+    expect(currentLocation()).toBe("/?location=Reston&pageSize=6");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
-    expect(screen.getByLabelText("City")).toHaveValue("Reston");
+    expect(screen.getByLabelText("Location")).toHaveValue("Reston");
   });
 
   it("changing Per page re-runs the search on screen from page 1 and leaves a rejected typed value in the form", async () => {
@@ -879,7 +912,7 @@ describe("App results header, loading and empty states", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Reston&targetBudget=500000&pageSize=6&page=2");
+    renderApp("/?location=Reston&targetBudget=500000&pageSize=6&page=2");
     await screen.findByText("7 Reston Pkwy");
     await user.type(screen.getByLabelText("Min price (USD)"), "abc");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
@@ -888,8 +921,8 @@ describe("App results header, loading and empty states", () => {
     await user.selectOptions(screen.getByLabelText("Per page"), "24");
 
     expect(await screen.findByText("Showing 1–7 of 7 results · Page 1 of 1")).toBeInTheDocument();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&targetBudget=500000&pageSize=24&page=1");
-    expect(currentLocation()).toBe("/?city=Reston&targetBudget=500000&pageSize=24");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&targetBudget=500000&pageSize=24&page=1");
+    expect(currentLocation()).toBe("/?location=Reston&targetBudget=500000&pageSize=24");
     expect(screen.getByLabelText("Per page")).toHaveValue("24");
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("abc");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -902,7 +935,7 @@ describe("App results header, loading and empty states", () => {
 
     renderApp();
     await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
-    await user.type(screen.getByLabelText("City"), "Vienna");
+    await user.type(screen.getByLabelText("Location"), "Vienna");
 
     await user.selectOptions(screen.getByLabelText("Per page"), "6");
 
@@ -910,10 +943,10 @@ describe("App results header, loading and empty states", () => {
     expect(cards()).toHaveLength(6);
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=6&page=1");
     expect(currentLocation()).toBe("/?pageSize=6");
-    expect(screen.getByLabelText("City")).toHaveValue("Vienna");
+    expect(screen.getByLabelText("Location")).toHaveValue("Vienna");
 
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Vienna&pageSize=6&page=1"));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Vienna&pageSize=6&page=1"));
   });
 
   it("shows the requested size in Per page while the new page loads, and keeps it once the page arrives", async () => {
@@ -1005,22 +1038,22 @@ describe("App results header, loading and empty states", () => {
     expect(frame).not.toHaveClass("shimmer");
   });
 
-  it("offers only the applicable ways out of an empty result, and Clear city searches again without the city", async () => {
+  it("offers only the applicable ways out of an empty result, and Clear location searches again without the city", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Nowhere");
+    renderApp("/?location=Nowhere");
 
     expect(await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." })).toBeInTheDocument();
-    expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]);
+    expect(emptyStateButtons()).toEqual(["Clear location", "Reset all filters"]);
 
-    await user.click(screen.getByRole("button", { name: "Clear city" }));
+    await user.click(screen.getByRole("button", { name: "Clear location" }));
 
     expect(await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" })).toBeInTheDocument();
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1");
     expect(currentLocation()).toBe("/");
-    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Location")).toHaveValue("");
   });
 
   it("each empty-state action clears just its own filters and keeps the page size", async () => {
@@ -1028,21 +1061,21 @@ describe("App results header, loading and empty states", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?minPrice=1&maxPrice=2&minBedrooms=4&city=Nowhere&keyword=pool&targetBudget=500000&pageSize=24");
+    renderApp("/?minPrice=1&maxPrice=2&minBedrooms=4&location=Nowhere&keyword=pool&targetBudget=500000&pageSize=24");
     await screen.findByText(/^No homes (in .+ )?fit yet\.$/);
-    expect(emptyStateButtons()).toEqual(["Clear city", "Widen price range", "Clear keyword", "Reset all filters"]);
+    expect(emptyStateButtons()).toEqual(["Clear location", "Widen price range", "Clear keyword", "Reset all filters"]);
 
     await user.click(screen.getByRole("button", { name: "Widen price range" }));
     await waitFor(() =>
-      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=4&city=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&page=1"),
+      expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=4&location=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&page=1"),
     );
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Max price (USD)")).toHaveValue("");
-    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Clear keyword", "Reset all filters"]));
+    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear location", "Clear keyword", "Reset all filters"]));
 
     await user.click(screen.getByRole("button", { name: "Clear keyword" }));
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=4&city=Nowhere&targetBudget=500000&pageSize=24&page=1"));
-    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minBedrooms=4&location=Nowhere&targetBudget=500000&pageSize=24&page=1"));
+    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear location", "Reset all filters"]));
 
     await user.click(screen.getByRole("button", { name: "Reset all filters" }));
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=24&page=1"));
@@ -1053,8 +1086,8 @@ describe("App results header, loading and empty states", () => {
   });
 
   it.each([
-    ["minPrice", "Min price (USD)", "/?minPrice=900000&city=Nowhere"],
-    ["maxPrice", "Max price (USD)", "/?maxPrice=1&city=Nowhere"],
+    ["minPrice", "Min price (USD)", "/?minPrice=900000&location=Nowhere"],
+    ["maxPrice", "Max price (USD)", "/?maxPrice=1&location=Nowhere"],
   ])("offers Widen price range when only %s is set, and it clears both price bounds", async (_field, label, path) => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
@@ -1062,16 +1095,16 @@ describe("App results header, loading and empty states", () => {
 
     renderApp(path);
     await screen.findByText(/^No homes (in .+ )?fit yet\.$/);
-    expect(emptyStateButtons()).toEqual(["Clear city", "Widen price range", "Reset all filters"]);
+    expect(emptyStateButtons()).toEqual(["Clear location", "Widen price range", "Reset all filters"]);
     expect(screen.getByLabelText(label)).not.toHaveValue("");
 
     await user.click(screen.getByRole("button", { name: "Widen price range" }));
 
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Nowhere&pageSize=12&page=1"));
-    expect(currentLocation()).toBe("/?city=Nowhere");
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Nowhere&pageSize=12&page=1"));
+    expect(currentLocation()).toBe("/?location=Nowhere");
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Max price (USD)")).toHaveValue("");
-    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]));
+    await waitFor(() => expect(emptyStateButtons()).toEqual(["Clear location", "Reset all filters"]));
   });
 
   it("labels the × buttons from the typed text: money text the API accepts is formatted, padded text is trimmed", async () => {
@@ -1079,12 +1112,12 @@ describe("App results header, loading and empty states", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     // "400000." (read as 400000) and "+500000"; "+" must be %2B in a query string.
-    renderApp("/?city=%20Reston%20&minPrice=400000.&targetBudget=%2B500000");
+    renderApp("/?location=%20Reston%20&minPrice=400000.&targetBudget=%2B500000");
 
     expect(await screen.findByRole("heading", { level: 2, name: "7 homes fit · sorted by fit" })).toBeInTheDocument();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minPrice=400000&city=Reston&targetBudget=%2B500000&pageSize=12&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minPrice=400000&location=Reston&targetBudget=%2B500000&pageSize=12&page=1");
     const clears = screen.getAllByRole("button", { name: /^Remove filter/ });
-    expect(clears.map((clear) => clear.getAttribute("aria-label"))).toEqual(["Remove filter: Reston", "Remove filter: Near $500,000", "Remove filter: From $400,000"]);
+    expect(clears.map((clear) => clear.getAttribute("aria-label"))).toEqual(["Remove filter: In Reston", "Remove filter: Near $500,000", "Remove filter: From $400,000"]);
   });
 
   it("sums up an empty budget-only search as no homes near that budget, offering only a full reset", async () => {
@@ -1106,7 +1139,7 @@ describe("App results header, loading and empty states", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Reston&targetBudget=500000");
+    renderApp("/?location=Reston&targetBudget=500000");
     await screen.findByRole("heading", { level: 2, name: "7 homes fit · sorted by fit" });
     await user.type(screen.getByLabelText("Min price (USD)"), "abc");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
@@ -1114,13 +1147,13 @@ describe("App results header, loading and empty states", () => {
 
     await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
 
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=12&page=1"));
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=12&page=1"));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(currentLocation()).toBe("/?city=Reston");
+    expect(currentLocation()).toBe("/?location=Reston");
     // The form follows the search that was sent, so the rejected "abc" is gone.
     expect(screen.getByLabelText("Min price (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
-    expect(screen.getByLabelText("City")).toHaveValue("Reston");
+    expect(screen.getByLabelText("Location")).toHaveValue("Reston");
   });
 
   it("offers Go to page 1 on a page past the last one, with the same filters", async () => {
@@ -1128,15 +1161,15 @@ describe("App results header, loading and empty states", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Springfield&page=9");
+    renderApp("/?location=Springfield&page=9");
     expect(await screen.findByText("This page is past the last page of results.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Go to page 1" }));
 
     await screen.findByText("456 Oak Ave");
     expect(cards()).toHaveLength(4);
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=12&page=1");
-    expect(currentLocation()).toBe("/?city=Springfield");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&pageSize=12&page=1");
+    expect(currentLocation()).toBe("/?location=Springfield");
   });
 });
 
@@ -1144,16 +1177,16 @@ describe("App sentence, index rows and footer", () => {
   it("reads as a sentence with the filled blanks, showing money as dollars until the blank is focused", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    const { container } = renderApp("/?city=Springfield&targetBudget=500000");
+    const { container } = renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     const lead = container.querySelector(".sentence--lead")!;
     expect(lead.textContent).toContain("Show me homes in ");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
     // The input keeps the typed text; the dollars are a display overlay that gives way to the text on focus.
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("500000");
     expect(lead.querySelector(".blank__display")).toHaveTextContent("$500,000");
-    expect(screen.getByRole("button", { name: "Remove filter: Springfield" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove filter: In Springfield" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove filter: Near $500,000" })).toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByLabelText("Target budget (USD)"));
@@ -1184,7 +1217,7 @@ describe("App sentence, index rows and footer", () => {
         .mockResolvedValueOnce(badRequest([{ field: "minPrice", message: "minPrice must be a number" }])),
     );
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     await user.type(screen.getByLabelText("Min price (USD)"), "abc");
@@ -1213,7 +1246,7 @@ describe("App sentence, index rows and footer", () => {
   it("numbers the first page from 01", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     expect(cards().map((card) => card.querySelector(".listing-card__rank")?.textContent)).toEqual(["01", "02", "03", "04"]);
@@ -1261,7 +1294,7 @@ describe("App sentence, index rows and footer", () => {
   it("counts days from the response's reference date, not from today", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ ...SPRINGFIELD_500K, referenceDate: "2026-10-25" })));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     expect(cards()[0].querySelector(".listing-card__reason")).toHaveTextContent("$25k over · listed 57 days ago");
@@ -1300,7 +1333,7 @@ const MAP_500K = page(
   })),
   { pageSize: 100 },
 );
-const MAP_PATH = "/?city=Springfield&targetBudget=500000&view=map";
+const MAP_PATH = "/?location=Springfield&targetBudget=500000&view=map";
 const FIT_ADDRESSES = ["456 Oak Ave", "456 Oak Avenue", "123 Main Street, Unit 4B", "123 Main St, Apt 4B"];
 
 /** The map's markers (the HomesMap stand-in's buttons), in the order the map was handed the homes. */
@@ -1344,11 +1377,11 @@ describe("App map view", () => {
   it("opens in the Map when the URL says view=map, asking for every match in one page of 100 and leaving the URL as it is", async () => {
     const fetchMock = mapFetch();
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2", "map");
+    renderApp("/?location=Springfield&targetBudget=500000&pageSize=6&page=2", "map");
 
     await waitFor(() => expect(markers()).toHaveLength(4));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=100&page=1");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
     const toggle = screen.getByRole("group", { name: "View" });
     expect(within(toggle).getAllByRole("button").map((button) => button.textContent)).toEqual(["Map", "List"]);
     expect(within(toggle).getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
@@ -1436,7 +1469,7 @@ describe("App map view", () => {
     expect(within(details).getByText("Listed").nextElementSibling).toHaveTextContent("Aug 29, 2026");
     expect(within(details).getByText("Bright condo")).toBeInTheDocument();
     expect(within(details).queryByText("From you")).toBeNull();
-    expect(within(details).getByRole("link", { name: /^Open home →/ })).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=map");
+    expect(within(details).getByRole("link", { name: /^Open home →/ })).toHaveAttribute("href", "/listing/MLS_A/A2?location=Springfield&targetBudget=500000&view=map");
     // One link per home on screen: the open row's small link gives way to the pill.
     expect(screen.getAllByRole("link", { name: /^Open home → 456 Oak Ave/ })).toHaveLength(2);
     expect(screen.getAllByRole("link", { name: "Open home → 456 Oak Ave" })).toHaveLength(1);
@@ -1583,11 +1616,11 @@ describe("App map view", () => {
     await waitFor(() => expect(markers()).toHaveLength(4));
 
     const open = screen.getByRole("link", { name: "Open home → 456 Oak Ave" });
-    expect(open).toHaveAttribute("href", "/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=map");
+    expect(open).toHaveAttribute("href", "/listing/MLS_A/A2?location=Springfield&targetBudget=500000&view=map");
     await user.click(open);
 
     expect(await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" })).toBeInTheDocument();
-    expect(currentLocation()).toBe("/listing/MLS_A/A2?city=Springfield&targetBudget=500000&view=map");
+    expect(currentLocation()).toBe("/listing/MLS_A/A2?location=Springfield&targetBudget=500000&view=map");
     expect(document.querySelector(".mini-field")).not.toBeNull();
     expect(screen.getByTitle("Map of 456 Oak Ave, Springfield")).toBeInTheDocument();
 
@@ -1619,10 +1652,10 @@ describe("App map view", () => {
     );
     const fetchMock = mapFetch(recencyOnly);
 
-    renderApp("/?city=Springfield", "map");
+    renderApp("/?location=Springfield", "map");
     await waitFor(() => expect(markers()).toHaveLength(4));
 
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=100&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&pageSize=100&page=1");
     expect(mapRows().map((row) => row.querySelector(".fit-badge__value")?.textContent)).toEqual(["72% fit", "70% fit", "68% fit", "69% fit"]);
     expect(screen.getByRole("button", { name: "Use my location" })).toBeInTheDocument();
   });
@@ -1919,7 +1952,7 @@ describe("App map location", () => {
     // A new search keeps it: the position is the user's, not the search's.
     await user.type(screen.getByLabelText("Min bedrooms"), "2");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?minBedrooms=2&city=Springfield&targetBudget=500000&view=map"));
+    await waitFor(() => expect(currentLocation()).toBe("/?minBedrooms=2&location=Springfield&targetBudget=500000&view=map"));
     await settled();
     expect(document.querySelector("[data-you]")).toHaveAttribute("data-you", "38.7516,-77.2085");
     expect(rowAddresses()).toEqual(NEAREST_FIRST);
@@ -1961,17 +1994,17 @@ describe("App view toggle", () => {
     const user = userEvent.setup();
     const fetchMock = mapFetch();
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2", "map");
+    renderApp("/?location=Springfield&targetBudget=500000&pageSize=6&page=2", "map");
     await waitFor(() => expect(markers()).toHaveLength(4));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=100&page=1");
 
-    await user.type(screen.getByLabelText("City"), "x");
+    await user.type(screen.getByLabelText("Location"), "x");
     await user.click(screen.getByRole("button", { name: "List" }));
 
     await screen.findByRole("list", { name: "Listings" });
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfieldx");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfieldx");
     expect(screen.getByLabelText("Per page")).toHaveValue("6");
   });
 
@@ -1979,19 +2012,19 @@ describe("App view toggle", () => {
     const user = userEvent.setup();
     const fetchMock = mapFetch(page(MAP_500K.items, { total: 14, totalPages: 3, page: 2, pageSize: 5 }));
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    renderApp("/?location=Springfield&targetBudget=500000&pageSize=6&page=2");
     await screen.findByRole("list", { name: "Listings" });
 
     await user.click(screen.getByRole("button", { name: "Map" }));
     await waitFor(() => expect(markers()).toHaveLength(4));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=100&page=1");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
 
     await user.click(screen.getByRole("button", { name: "List" }));
     await screen.findByRole("list", { name: "Listings" });
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=6&page=2");
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=6&page=2");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&pageSize=6&page=2");
     const perPage = screen.getByLabelText<HTMLSelectElement>("Per page");
     expect(perPage).toHaveValue("6");
     expect(Array.from(perPage.options).map((option) => option.value)).not.toContain("100");
@@ -2001,10 +2034,10 @@ describe("App view toggle", () => {
     const user = userEvent.setup();
     const fetchMock = mapFetch();
 
-    renderApp("/?city=Springfield&targetBudget=500000&pageSize=24", "map");
+    renderApp("/?location=Springfield&targetBudget=500000&pageSize=24", "map");
     await waitFor(() => expect(markers()).toHaveLength(4));
 
-    await user.click(screen.getByRole("button", { name: "Remove filter: Springfield" }));
+    await user.click(screen.getByRole("button", { name: "Remove filter: In Springfield" }));
     await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1"));
     expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24&view=map");
 
@@ -2017,7 +2050,7 @@ describe("App view toggle", () => {
   it("opens the List, with its Sort and Per page, for a search with a budget too, and no paging for a single page", async () => {
     mapFetch(SPRINGFIELD_500K);
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
 
     expect(await screen.findByRole("list", { name: "Listings" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
@@ -2034,11 +2067,11 @@ describe("App view toggle", () => {
 
     renderApp("/", "map");
     await waitFor(() => expect(markers()).toHaveLength(4));
-    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.type(screen.getByLabelText("Location"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Reston&view=map"));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=100&page=1");
+    await waitFor(() => expect(currentLocation()).toBe("/?location=Reston&view=map"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=100&page=1");
   });
 });
 
@@ -2135,7 +2168,7 @@ describe("App view switch whose request fails", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(ok(page(MAP_500K.items))).mockRejectedValueOnce(new TypeError("Failed to fetch")));
 
-    renderApp("/?city=Springfield&targetBudget=500000");
+    renderApp("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     await user.click(screen.getByRole("button", { name: "Map" }));
 
@@ -2211,8 +2244,8 @@ describe("App map through errors, stale responses and empty results", () => {
     renderInView(MAP_PATH);
     await waitFor(() => expect(markers()).toHaveLength(4));
     await user.click(rowButton("456 Oak Avenue"));
-    await user.clear(screen.getByLabelText("City"));
-    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.clear(screen.getByLabelText("Location"));
+    await user.type(screen.getByLabelText("Location"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
     expect(screen.getByText("Loading listings…")).toBeInTheDocument();
@@ -2252,10 +2285,10 @@ describe("App map through errors, stale responses and empty results", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     renderApp("/?targetBudget=500000", "map");
-    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.type(screen.getByLabelText("Location"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&targetBudget=500000&pageSize=100&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&targetBudget=500000&pageSize=100&page=1");
 
     second.resolve(ok(page([listing({ address: "Newer result" })], { pageSize: 100 })));
     await waitFor(() => expect(markerAddresses()).toEqual(["Newer result"]));
@@ -2269,24 +2302,24 @@ describe("App map through errors, stale responses and empty results", () => {
     expect(screen.queryByText(/^Stale/)).not.toBeInTheDocument();
   });
 
-  it("Clear city from the Map's empty state searches again in the Map and keeps the List's page size in the URL", async () => {
+  it("Clear location from the Map's empty state searches again in the Map and keeps the List's page size in the URL", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Nowhere&targetBudget=500000&pageSize=24", "map");
+    renderApp("/?location=Nowhere&targetBudget=500000&pageSize=24", "map");
 
     expect(await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." })).toBeInTheDocument();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Nowhere&targetBudget=500000&pageSize=100&page=1");
-    expect(emptyStateButtons()).toEqual(["Clear city", "Reset all filters"]);
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Nowhere&targetBudget=500000&pageSize=100&page=1");
+    expect(emptyStateButtons()).toEqual(["Clear location", "Reset all filters"]);
     expect(screen.queryByTestId("homes-map")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Clear city" }));
+    await user.click(screen.getByRole("button", { name: "Clear location" }));
 
     await waitFor(() => expect(markers()).toHaveLength(12));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=500000&pageSize=100&page=1");
     expect(currentLocation()).toBe("/?targetBudget=500000&pageSize=24&view=map");
-    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Location")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -2295,9 +2328,9 @@ describe("App map through errors, stale responses and empty results", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderInView("/?city=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&view=map");
+    renderInView("/?location=Nowhere&keyword=pool&targetBudget=500000&pageSize=24&view=map");
     await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." });
-    expect(emptyStateButtons()).toEqual(["Clear city", "Clear keyword", "Reset all filters"]);
+    expect(emptyStateButtons()).toEqual(["Clear location", "Clear keyword", "Reset all filters"]);
 
     await user.click(screen.getByRole("button", { name: "Reset all filters" }));
 
@@ -2306,7 +2339,7 @@ describe("App map through errors, stale responses and empty results", () => {
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=24&page=1");
     expect(cards()).toHaveLength(12);
     expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("Location")).toHaveValue("");
     expect(screen.getByLabelText("Keyword in description")).toHaveValue("");
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Per page")).toHaveValue("24");
@@ -2321,9 +2354,9 @@ describe("App map through errors, stale responses and empty results", () => {
       .mockImplementationOnce((url: string) => gate.promise.then(() => sampleApi(url)));
     vi.stubGlobal("fetch", fetchMock);
 
-    renderInView("/?city=Reston&view=map");
+    renderInView("/?location=Reston&view=map");
     await waitFor(() => expect(markers()).toHaveLength(7));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=100&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=100&page=1");
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
 
@@ -2340,9 +2373,9 @@ describe("App map through errors, stale responses and empty results", () => {
   });
 
   it.each([
-    ["/?city=Nowhere&targetBudget=500000", "/?targetBudget=500000", "/api/listings?targetBudget=500000&pageSize=12&page=1", "List"],
-    ["/?city=Nowhere&view=map", "/?view=map", "/api/listings?pageSize=100&page=1", "Map"],
-  ])("Clear city from %s keeps the view", async (path, expected, request, view) => {
+    ["/?location=Nowhere&targetBudget=500000", "/?targetBudget=500000", "/api/listings?targetBudget=500000&pageSize=12&page=1", "List"],
+    ["/?location=Nowhere&view=map", "/?view=map", "/api/listings?pageSize=100&page=1", "Map"],
+  ])("Clear location from %s keeps the view", async (path, expected, request, view) => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
@@ -2350,7 +2383,7 @@ describe("App map through errors, stale responses and empty results", () => {
     renderInView(path);
     await screen.findByRole("heading", { level: 2, name: "No homes in Nowhere fit yet." });
 
-    await user.click(screen.getByRole("button", { name: "Clear city" }));
+    await user.click(screen.getByRole("button", { name: "Clear location" }));
 
     expect(currentLocation()).toBe(expected);
     await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
@@ -2363,28 +2396,28 @@ describe("App map through errors, stale responses and empty results", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderInView("/?city=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
+    renderInView("/?location=Springfield&targetBudget=500000&pageSize=6&page=2&view=map");
     await waitFor(() => expect(markers()).toHaveLength(4));
 
     // Typed but not searched: a × re-filters the search on screen, so this is dropped.
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     await user.click(screen.getByRole("button", { name: "Remove filter: Near $500,000" }));
 
-    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=100&page=1"));
-    expect(currentLocation()).toBe("/?city=Springfield&pageSize=6&view=map");
+    await waitFor(() => expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&pageSize=100&page=1"));
+    expect(currentLocation()).toBe("/?location=Springfield&pageSize=6&view=map");
     await settled();
     expect(markers()).toHaveLength(4);
     expect(screen.getByLabelText("Target budget (USD)")).toHaveValue("");
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
 
     // Switching view re-views the same results: the typed form stays as it is.
     await user.type(screen.getByLabelText("Min bedrooms"), "4");
     await user.click(screen.getByRole("button", { name: "List" }));
 
     await screen.findByRole("list", { name: "Listings" });
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=6&page=1");
-    expect(currentLocation()).toBe("/?city=Springfield&pageSize=6");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&pageSize=6&page=1");
+    expect(currentLocation()).toBe("/?location=Springfield&pageSize=6");
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("4");
   });
 });
@@ -2413,7 +2446,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
   it("numbers each card, links the whole card through the address, and keeps a button out of every link", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    renderInView("/?city=Springfield&targetBudget=500000");
+    renderInView("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
 
     expect(cards().map((card) => card.querySelector(".listing-card__rank")?.textContent)).toEqual(["01", "02", "03", "04"]);
@@ -2465,7 +2498,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderInView("/?city=Springfield&targetBudget=500000");
+    const { container } = renderInView("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     const requests = fetchMock.mock.calls.length;
@@ -2473,17 +2506,17 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Rows" }));
 
     expect(fetchMock).toHaveBeenCalledTimes(requests);
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&layout=rows");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&layout=rows");
     expect(screen.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelector(".card-grid")).toBeNull();
     expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("3");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
 
     await user.click(screen.getByRole("button", { name: "Grid" }));
 
     expect(fetchMock).toHaveBeenCalledTimes(requests);
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000");
     expect(container.querySelectorAll(".listing-card")).toHaveLength(4);
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("3");
   });
@@ -2493,7 +2526,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K));
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container } = renderWithForward("/?city=Springfield&targetBudget=500000");
+    const { container } = renderWithForward("/?location=Springfield&targetBudget=500000");
     await screen.findByText("456 Oak Ave");
     await user.type(screen.getByLabelText("Min bedrooms"), "3");
     const requests = fetchMock.mock.calls.length;
@@ -2501,17 +2534,17 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Grid" }));
 
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&layout=rows");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&layout=rows");
     expect(screen.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
 
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000");
     expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
     expect(container.querySelectorAll(".listing-card")).toHaveLength(4);
 
     await user.click(screen.getByRole("button", { name: "Browser forward" }));
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000&layout=rows");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000&layout=rows");
     expect(container.querySelectorAll(".listing-row")).toHaveLength(4);
 
     // Let any effect that would search run before counting.
@@ -2519,7 +2552,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     expect(fetchMock).toHaveBeenCalledTimes(requests);
     expect(screen.queryByText("Loading listings…")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Min bedrooms")).toHaveValue("3");
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
   });
 
   it("under StrictMode, as main.tsx renders it, the first search still lands and Back across a layout switch still does not search", async () => {
@@ -2537,7 +2570,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     // StrictMode rehearses an unmount, which aborts the first request, and runs the search effect again.
     render(
       <StrictMode>
-        <MemoryRouter initialEntries={["/?city=Springfield&targetBudget=500000"]}>
+        <MemoryRouter initialEntries={["/?location=Springfield&targetBudget=500000"]}>
           <App />
           <LocationProbe />
           <BrowserBack />
@@ -2550,7 +2583,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
     await user.click(screen.getByRole("button", { name: "Rows" }));
     await user.click(screen.getByRole("button", { name: "Browser back" }));
     await act(async () => {});
-    expect(currentLocation()).toBe("/?city=Springfield&targetBudget=500000");
+    expect(currentLocation()).toBe("/?location=Springfield&targetBudget=500000");
     expect(fetchMock).toHaveBeenCalledTimes(requests);
     expect(cards()).toHaveLength(4);
   });
@@ -2560,10 +2593,10 @@ describe("App list-first default and the Grid / Rows switch", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    renderWithForward("/?city=Springfield");
+    renderWithForward("/?location=Springfield");
     await screen.findByText("456 Oak Ave");
-    await user.clear(screen.getByLabelText("City"));
-    await user.type(screen.getByLabelText("City"), "Reston");
+    await user.clear(screen.getByLabelText("Location"));
+    await user.type(screen.getByLabelText("Location"), "Reston");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     await screen.findByText("7 Reston Pkwy");
     await user.click(screen.getByRole("button", { name: "Rows" }));
@@ -2571,30 +2604,30 @@ describe("App list-first default and the Grid / Rows switch", () => {
 
     // Back across the layout switch alone: the same search, so no request.
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(currentLocation()).toBe("/?city=Reston");
+    expect(currentLocation()).toBe("/?location=Reston");
     await act(async () => {});
     expect(fetchMock).toHaveBeenCalledTimes(requests);
 
     // Back across the filter change: another search, and the form follows it.
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(currentLocation()).toBe("/?city=Springfield");
+    expect(currentLocation()).toBe("/?location=Springfield");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 1));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=12&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&pageSize=12&page=1");
     expect(await screen.findByText("456 Oak Ave")).toBeInTheDocument();
-    expect(screen.getByLabelText("City")).toHaveValue("Springfield");
+    expect(screen.getByLabelText("Location")).toHaveValue("Springfield");
 
     // Forward onto the Reston search runs it again too.
     await user.click(screen.getByRole("button", { name: "Browser forward" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 2));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=12&page=1");
-    expect(screen.getByLabelText("City")).toHaveValue("Reston");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=12&page=1");
+    expect(screen.getByLabelText("Location")).toHaveValue("Reston");
     await screen.findByText("7 Reston Pkwy");
 
     // Search on the URL already shown is not a history step: it searches again.
     await user.click(screen.getByRole("button", { name: "Find homes" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(requests + 3));
-    expect(currentLocation()).toBe("/?city=Reston");
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Reston&pageSize=12&page=1");
+    expect(currentLocation()).toBe("/?location=Reston");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Reston&pageSize=12&page=1");
   });
 
   it("opens straight into Rows from layout=rows, carries it to the detail link, and pages in Rows", async () => {
@@ -2614,7 +2647,7 @@ describe("App list-first default and the Grid / Rows switch", () => {
   it("shows a row as number, static thumbnail inside a link, address, place, facts, price, fit and reason, with no carousel buttons", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(SPRINGFIELD_500K)));
 
-    const { container } = renderInView("/?city=Springfield&targetBudget=500000&layout=rows");
+    const { container } = renderInView("/?location=Springfield&targetBudget=500000&layout=rows");
     await screen.findByText("456 Oak Ave");
 
     const rows = container.querySelectorAll<HTMLElement>(".listing-row");
@@ -2851,7 +2884,7 @@ describe("App view through a listing's page and browser history", () => {
     expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
     expect(markerAddresses()).toEqual(FIT_ADDRESSES);
     expect(screen.queryByRole("list", { name: "Listings" })).not.toBeInTheDocument();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&targetBudget=500000&pageSize=100&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&targetBudget=500000&pageSize=100&page=1");
 
     await act(async () => again.resolve());
     await settled();
@@ -3080,26 +3113,26 @@ describe("App sort", () => {
   it("Clear resets the sort to best fit; Search, a sentence × and the empty-state buttons keep it", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockImplementation((url: string) =>
-      url.includes("city=Nowhere") ? Promise.resolve(ok(page([], { total: 0, totalPages: 0, pageSize: 12, sort: "price_asc" }))) : pricedApi(url),
+      url.includes("location=Nowhere") ? Promise.resolve(ok(page([], { total: 0, totalPages: 0, pageSize: 12, sort: "price_asc" }))) : pricedApi(url),
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/?city=Nowhere&sort=price_asc");
+    renderApp("/?location=Nowhere&sort=price_asc");
 
     // An empty-state action is a re-filter: it drops the city and keeps the order.
-    await user.click(await screen.findByRole("button", { name: "Clear city" }));
+    await user.click(await screen.findByRole("button", { name: "Clear location" }));
     await screen.findByText("Showing 1–12 of 12 results · Page 1 of 1");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1&sort=price_asc");
     expect(currentLocation()).toBe("/?sort=price_asc");
 
     // Search keeps it.
-    await user.type(screen.getByLabelText("City"), "Springfield");
+    await user.type(screen.getByLabelText("Location"), "Springfield");
     await user.click(screen.getByRole("button", { name: "Find homes" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Springfield&sort=price_asc"));
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?city=Springfield&pageSize=12&page=1&sort=price_asc");
+    await waitFor(() => expect(currentLocation()).toBe("/?location=Springfield&sort=price_asc"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?location=Springfield&pageSize=12&page=1&sort=price_asc");
 
     // A sentence × keeps it.
-    await user.click(await screen.findByRole("button", { name: "Remove filter: Springfield" }));
+    await user.click(await screen.findByRole("button", { name: "Remove filter: In Springfield" }));
     await waitFor(() => expect(currentLocation()).toBe("/?sort=price_asc"));
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=12&page=1&sort=price_asc");
 
@@ -3184,7 +3217,7 @@ describe("App money shorthand and friendly errors", () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
     render(
-      <MemoryRouter initialEntries={["/?city=Reston", "/?targetBudget=60k"]}>
+      <MemoryRouter initialEntries={["/?location=Reston", "/?targetBudget=60k"]}>
         <App />
         <LocationProbe />
         <BrowserBack />
@@ -3197,7 +3230,7 @@ describe("App money shorthand and friendly errors", () => {
 
     // A pushed duplicate would make Back land on "/?targetBudget=60k"; replaced, Back leaves the search.
     await user.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(currentLocation()).toBe("/?city=Reston"));
+    await waitFor(() => expect(currentLocation()).toBe("/?location=Reston"));
   });
 
   it("names the budget blank, with a hint, instead of the API's parameter", async () => {

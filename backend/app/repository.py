@@ -27,12 +27,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .location import STATES, Area, Gazetteer, normalise
 from .models import Listing, Photo
 
 # <repo root>/data/sample_listings.json
 DEFAULT_DATA_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "sample_listings.json"
 PHOTOS_MANIFEST_NAME = "photos.json"  # looked for next to the listings file
 PHOTOS_DIR_NAME = "photos"  # likewise
+PLACES_NAME = "places.json"  # the county / region gazetteer, likewise
 
 
 class DuplicateListingError(ValueError):
@@ -129,3 +131,68 @@ def load_listings(path: Path = DEFAULT_DATA_PATH, photos_path: Path | None = Non
         if not photos_path.is_file():
             return listings
     return attach_photos(listings, load_photo_manifest(photos_path))
+
+
+class InvalidGazetteerError(ValueError):
+    """Raised when places.json is not valid JSON or does not have the documented shape."""
+
+
+def _gazetteer_error(path: Path, problem: str) -> InvalidGazetteerError:
+    return InvalidGazetteerError(f"{path}: {problem}")
+
+
+def _string_list(path: Path, where: str, value: Any, *, zips: bool = False) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise _gazetteer_error(path, f"{where} must be a list of strings")
+    if zips and not all(len(z) == 5 and z.isascii() and z.isdigit() for z in value):
+        raise _gazetteer_error(path, f"{where} must be five-digit ZIP codes")
+    return tuple(value)
+
+
+def load_gazetteer(path: Path) -> Gazetteer:
+    """Read places.json: counties (with their ZIPs) and regions (built from counties and/or ZIPs).
+
+    A missing file means an empty gazetteer (like a missing photo manifest): county and
+    region names then match nothing. A file that exists but is malformed fails fast.
+    """
+    if not path.is_file():
+        return Gazetteer()
+    try:
+        with path.open(encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except json.JSONDecodeError as exc:
+        raise _gazetteer_error(path, f"not valid JSON ({exc})") from exc
+    if not isinstance(raw, dict):
+        raise _gazetteer_error(path, "top level must be an object with 'counties' and 'regions'")
+
+    def entries(key: str) -> list[dict[str, Any]]:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+            raise _gazetteer_error(path, f"'{key}' must be a list of objects")
+        return value
+
+    def name_and_state(where: str, entry: dict[str, Any]) -> tuple[str, str, tuple[str, ...]]:
+        name, state = entry.get("name"), entry.get("state")
+        if not isinstance(name, str) or not name.strip():
+            raise _gazetteer_error(path, f"{where} needs a non-empty 'name'")
+        if not isinstance(state, str) or state.upper() not in STATES:
+            raise _gazetteer_error(path, f"{where} '{name}' needs a USPS 'state' code")
+        aliases = _string_list(path, f"{where} '{name}' aliases", entry.get("aliases", []))
+        return name, state.upper(), aliases
+
+    areas: list[Area] = []
+    zips_by_county: dict[str, frozenset[str]] = {}
+    for entry in entries("counties"):
+        name, state, aliases = name_and_state("county", entry)
+        zips = frozenset(_string_list(path, f"county '{name}' zips", entry.get("zips"), zips=True))
+        zips_by_county[normalise(name)] = zips
+        areas.append(Area(name, "county", state, aliases, zips))
+    for entry in entries("regions"):
+        name, state, aliases = name_and_state("region", entry)
+        zips = set(_string_list(path, f"region '{name}' zips", entry.get("zips", []), zips=True))
+        for county in _string_list(path, f"region '{name}' counties", entry.get("counties", [])):
+            if normalise(county) not in zips_by_county:
+                raise _gazetteer_error(path, f"region '{name}' names unknown county '{county}'")
+            zips |= zips_by_county[normalise(county)]
+        areas.append(Area(name, "region", state, aliases, frozenset(zips)))
+    return Gazetteer.of(areas)

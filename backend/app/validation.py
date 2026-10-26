@@ -16,6 +16,7 @@ Rules (documented in the README):
 - page defaults to 1 and pageSize to 10; both must be whole numbers >= 1 and
   pageSize is capped at 100.
 - minPrice must not be greater than maxPrice.
+- location is free text of at most 200 characters naming at most 10 places (location.py).
 - sort defaults to "fit"; otherwise it must be exactly one of SORT_OPTIONS.
 """
 
@@ -25,6 +26,8 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+
+from .location import MAX_LOCATION_LENGTH, MAX_PLACES, PlaceSpec, split_places
 
 DEFAULT_PAGE = 1
 DEFAULT_PAGE_SIZE = 10
@@ -44,6 +47,7 @@ class SearchQuery:
     max_price: float | None = None
     min_bedrooms: int | None = None
     city: str | None = None
+    location: tuple[PlaceSpec, ...] | None = None
     keyword: str | None = None
     target_budget: float | None = None
     page: int = DEFAULT_PAGE
@@ -113,6 +117,21 @@ def _parse_text(value: str | None) -> str | None:
     return value.strip()
 
 
+def _parse_location(value: str | None, errors: _Errors) -> tuple[PlaceSpec, ...] | None:
+    text = _parse_text(value)
+    if text is None:
+        return None
+    # The length check comes first so nothing longer than the limit is ever scanned.
+    if len(text) > MAX_LOCATION_LENGTH:
+        errors.add("location", f"location must be at most {MAX_LOCATION_LENGTH} characters")
+        return None
+    places = split_places(text)
+    if len(places) > MAX_PLACES:
+        errors.add("location", f"location can name at most {MAX_PLACES} places")
+        return None
+    return tuple(places) or None
+
+
 def _check_target_budget(target_budget: float | None, errors: _Errors) -> None:
     if target_budget is not None and target_budget <= 0:
         errors.add("targetBudget", "targetBudget must be greater than 0")
@@ -146,6 +165,7 @@ def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
     page = _parse_whole_number("page", raw.get("page"), errors)
     page_size = _parse_whole_number("pageSize", raw.get("pageSize"), errors)
     city = _parse_text(raw.get("city"))
+    location = _parse_location(raw.get("location"), errors)
     keyword = _parse_text(raw.get("keyword"))
     sort = _parse_text(raw.get("sort"))
     if sort is None:
@@ -188,9 +208,36 @@ def parse_search_query(raw: Mapping[str, str | None]) -> SearchQuery:
         max_price=max_price,
         min_bedrooms=min_bedrooms,
         city=city,
+        location=location,
         keyword=keyword,
         target_budget=target_budget,
         page=page,
         page_size=page_size,
         sort=sort,
     )
+
+
+DEFAULT_PLACES_LIMIT = 8
+MAX_PLACES_LIMIT = 20
+MAX_PLACES_QUERY_LENGTH = 100
+
+
+def parse_places_query(q: str | None, limit: str | None) -> tuple[str, int]:
+    """Validate the /api/places inputs; returns the trimmed text and the limit.
+
+    Raises SearchValidationError naming q and/or limit.
+    """
+    errors = _Errors()
+    text = (q or "").strip()
+    if len(text) > MAX_PLACES_QUERY_LENGTH:
+        errors.add("q", f"q must be at most {MAX_PLACES_QUERY_LENGTH} characters")
+    count = _parse_whole_number("limit", limit, errors)
+    if count is None:
+        count = DEFAULT_PLACES_LIMIT
+    elif count < 1:
+        errors.add("limit", "limit must be 1 or greater")
+    elif count > MAX_PLACES_LIMIT:
+        errors.add("limit", f"limit must be at most {MAX_PLACES_LIMIT}")
+    if errors.items:
+        raise SearchValidationError(errors.items)
+    return text, count

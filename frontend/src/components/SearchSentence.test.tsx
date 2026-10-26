@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SearchFormValues } from "../api/types";
 import { SearchSentence, withMoneySuffix, type MoneySuffix } from "./SearchSentence";
 
-const EMPTY: SearchFormValues = { minPrice: "", maxPrice: "", minBedrooms: "", city: "", keyword: "", targetBudget: "", pageSize: "12" };
+const EMPTY: SearchFormValues = { minPrice: "", maxPrice: "", minBedrooms: "", location: "", keyword: "", targetBudget: "", pageSize: "12" };
 
 function Harness({ onSubmit = () => {} }: { onSubmit?: () => void }) {
   const [values, setValues] = useState(EMPTY);
@@ -82,7 +82,7 @@ describe("SearchSentence money blanks", () => {
       expect(screen.getByLabelText(label)).toHaveAttribute("inputmode", "decimal");
     }
     expect(screen.getByLabelText("Min bedrooms")).toHaveAttribute("inputmode", "numeric");
-    expect(screen.getByLabelText("City")).toHaveAttribute("inputmode", "text");
+    expect(screen.getByLabelText("Location")).toHaveAttribute("inputmode", "text");
   });
 
   it("shows the k / m buttons while a money blank has focus and hides them on blur", async () => {
@@ -94,14 +94,14 @@ describe("SearchSentence money blanks", () => {
     expect(screen.getByRole("button", { name: "Thousands (k)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Millions (m)" })).toBeInTheDocument();
 
-    await user.click(screen.getByLabelText("City"));
+    await user.click(screen.getByLabelText("Location"));
     expect(screen.queryByRole("button", { name: "Thousands (k)" })).not.toBeInTheDocument();
   });
 
   it("has no tray on the other blanks", async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getByLabelText("City"));
+    await user.click(screen.getByLabelText("Location"));
     expect(screen.queryByRole("button", { name: "Thousands (k)" })).not.toBeInTheDocument();
   });
 

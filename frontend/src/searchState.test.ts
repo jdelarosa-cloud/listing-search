@@ -6,6 +6,7 @@ import sortOrders from "./sortOrders.fixture.json";
 import {
   DEFAULT_PAGE_SIZE,
   describeFieldError,
+  describeFilter,
   DEFAULT_VIEW,
   EMPTY_FORM,
   explicitViewFromSearchParams,
@@ -31,12 +32,12 @@ describe("search state in the URL", () => {
   });
 
   it("writes trimmed filters, and page size and page only when not the defaults", () => {
-    const params = searchParamsFromRequest({ ...REQ, city: " Springfield ", targetBudget: "500000", keyword: "  ", pageSize: "24", page: 2 });
-    expect(params.toString()).toBe("city=Springfield&targetBudget=500000&pageSize=24&page=2");
+    const params = searchParamsFromRequest({ ...REQ, location: " Springfield ", targetBudget: "500000", keyword: "  ", pageSize: "24", page: 2 });
+    expect(params.toString()).toBe("location=Springfield&targetBudget=500000&pageSize=24&page=2");
   });
 
   it("reads back what it writes", () => {
-    const request = { ...REQ, minPrice: "100000", maxPrice: "600000", minBedrooms: "2", city: "Reston", keyword: "pets", targetBudget: "450000", pageSize: "6", page: 3 };
+    const request = { ...REQ, minPrice: "100000", maxPrice: "600000", minBedrooms: "2", location: "Reston", keyword: "pets", targetBudget: "450000", pageSize: "6", page: 3 };
     expect(requestFromSearchParams(searchParamsFromRequest(request))).toEqual(request);
   });
 
@@ -60,7 +61,7 @@ describe("search state in the URL", () => {
   });
 
   it("drops the page when turning a request back into form values", () => {
-    expect(formFromRequest({ ...REQ, city: "Vienna", page: 4 })).toEqual({ ...EMPTY_FORM, city: "Vienna" });
+    expect(formFromRequest({ ...REQ, location: "Vienna", page: 4 })).toEqual({ ...EMPTY_FORM, location: "Vienna" });
   });
 
   it("opens every search in the List, budget or not", () => {
@@ -71,10 +72,10 @@ describe("search state in the URL", () => {
   });
 
   it("writes view=map only when the Map is chosen, after the paging, and never writes the List", () => {
-    const plain = { ...REQ, city: "Reston", pageSize: "6", page: 2 };
-    expect(searchParamsFromRequest(plain).toString()).toBe("city=Reston&pageSize=6&page=2");
-    expect(searchParamsFromRequest(plain, "list").toString()).toBe("city=Reston&pageSize=6&page=2");
-    expect(searchParamsFromRequest(plain, "map").toString()).toBe("city=Reston&pageSize=6&page=2&view=map");
+    const plain = { ...REQ, location: "Reston", pageSize: "6", page: 2 };
+    expect(searchParamsFromRequest(plain).toString()).toBe("location=Reston&pageSize=6&page=2");
+    expect(searchParamsFromRequest(plain, "list").toString()).toBe("location=Reston&pageSize=6&page=2");
+    expect(searchParamsFromRequest(plain, "map").toString()).toBe("location=Reston&pageSize=6&page=2&view=map");
     expect(searchParamsFromRequest({ ...REQ, page: 1 }, "map").toString()).toBe("view=map");
 
     const budgeted = { ...REQ, targetBudget: "500000", page: 1 };
@@ -84,7 +85,7 @@ describe("search state in the URL", () => {
   });
 
   it("round-trips view=map, whatever the budget", () => {
-    const request = { ...REQ, city: "Reston", targetBudget: "500000", pageSize: "6", page: 2 };
+    const request = { ...REQ, location: "Reston", targetBudget: "500000", pageSize: "6", page: 2 };
     const params = searchParamsFromRequest(request, "map");
     expect(viewFromSearchParams(params)).toBe("map");
     expect(explicitViewFromSearchParams(params)).toBe("map");
@@ -102,10 +103,10 @@ describe("search state in the URL", () => {
   });
 
   it("round-trips layout=rows, leaving Grid unwritten", () => {
-    const request = { ...REQ, city: "Reston", page: 1 };
-    expect(searchParamsFromRequest(request, undefined, "grid").toString()).toBe("city=Reston");
-    expect(searchParamsFromRequest(request, undefined, "rows").toString()).toBe("city=Reston&layout=rows");
-    expect(searchParamsFromRequest(request, "map", "rows").toString()).toBe("city=Reston&view=map&layout=rows");
+    const request = { ...REQ, location: "Reston", page: 1 };
+    expect(searchParamsFromRequest(request, undefined, "grid").toString()).toBe("location=Reston");
+    expect(searchParamsFromRequest(request, undefined, "rows").toString()).toBe("location=Reston&layout=rows");
+    expect(searchParamsFromRequest(request, "map", "rows").toString()).toBe("location=Reston&view=map&layout=rows");
     expect(layoutFromSearchParams(new URLSearchParams("layout=rows"))).toBe("rows");
     expect(layoutFromSearchParams(new URLSearchParams("layout=grid"))).toBe("grid");
     expect(layoutFromSearchParams(new URLSearchParams("layout=other"))).toBe("grid");
@@ -113,7 +114,7 @@ describe("search state in the URL", () => {
   });
 
   it("derives the Map request as the same filters on page 1 with 100 per page", () => {
-    const request = { ...REQ, city: "Reston", pageSize: "6", page: 3 };
+    const request = { ...REQ, location: "Reston", pageSize: "6", page: 3 };
     const derived = mapRequest(request);
     expect(derived).toEqual({ ...request, page: 1, pageSize: "100" });
     expect(isMapRequest(derived)).toBe(true);
@@ -121,8 +122,8 @@ describe("search state in the URL", () => {
   });
 
   it("keys a search by its filters alone", () => {
-    expect(filterKey({ ...REQ, city: "Reston", pageSize: "48", page: 4 })).toBe(filterKey({ ...REQ, city: "Reston", page: 1 }));
-    expect(filterKey({ ...REQ, city: "Reston", page: 1 })).not.toBe(filterKey({ ...REQ, city: "Vienna", page: 1 }));
+    expect(filterKey({ ...REQ, location: "Reston", pageSize: "48", page: 4 })).toBe(filterKey({ ...REQ, location: "Reston", page: 1 }));
+    expect(filterKey({ ...REQ, location: "Reston", page: 1 })).not.toBe(filterKey({ ...REQ, location: "Vienna", page: 1 }));
   });
 
   it("cuts a List page out of a Map response: the same ranked homes, sliced as the API pages them", () => {
@@ -173,8 +174,8 @@ const SORTS = SORT_OPTIONS.map((option) => option.value);
 describe("sort in the URL and the request", () => {
   it("writes the sort only when it is not fit, and reads it back", () => {
     expect(searchParamsFromRequest({ ...REQ, page: 1, sort: "price_asc" }).toString()).toBe("sort=price_asc");
-    expect(searchParamsFromRequest({ ...REQ, city: "Reston", pageSize: "24", page: 2, sort: "newest" }, "list", "rows").toString()).toBe(
-      "city=Reston&pageSize=24&page=2&sort=newest&layout=rows",
+    expect(searchParamsFromRequest({ ...REQ, location: "Reston", pageSize: "24", page: 2, sort: "newest" }, "list", "rows").toString()).toBe(
+      "location=Reston&pageSize=24&page=2&sort=newest&layout=rows",
     );
     for (const sort of SORTS) {
       expect(requestFromSearchParams(searchParamsFromRequest({ ...REQ, page: 1, sort })).sort).toBe(sort);
@@ -324,10 +325,30 @@ describe("money shorthand in the URL and the request", () => {
   });
 });
 
+describe("the Location field in the URL", () => {
+  it("reads location, and a legacy city link into the Location blank", () => {
+    expect(requestFromSearchParams(new URLSearchParams("location=Reston%20or%20Vienna")).location).toBe("Reston or Vienna");
+    expect(requestFromSearchParams(new URLSearchParams("city=Reston")).location).toBe("Reston");
+    expect(requestFromSearchParams(new URLSearchParams("city=Reston&location=Vienna")).location).toBe("Vienna");
+  });
+
+  it("writes only location, never city", () => {
+    const params = searchParamsFromRequest(requestFromSearchParams(new URLSearchParams("city=Reston&pageSize=6")));
+    expect(params.toString()).toBe("location=Reston&pageSize=6");
+    expect(params.has("city")).toBe(false);
+  });
+
+  it("words the chip as In {text}", () => {
+    expect(describeFilter("location", " Reston or Vienna ")).toBe("In Reston or Vienna");
+  });
+});
+
 describe("describeFieldError", () => {
   it.each([
     ["minBedrooms", "minBedrooms must be a whole number", "Min bedrooms must be a whole number"],
     ["city", "city must be at most 100 characters", "City must be at most 100 characters"],
+    ["location", "location must be at most 200 characters", "Location must be at most 200 characters"],
+    ["location", "location can name at most 10 places", "Location can name at most 10 places"],
     ["keyword", "keyword must be at most 100 characters", "Keyword must be at most 100 characters"],
     ["pageSize", "pageSize must be at most 100", "Per page must be at most 100"],
     ["page", "page must be 1 or greater", "Page must be 1 or greater"],

@@ -6,6 +6,8 @@ module-level `app` is what uvicorn runs: `uvicorn app.main:app`.
 
 Configuration (environment variables, all optional):
 - LISTINGS_DATA_PATH    the listings JSON (default data/sample_listings.json)
+- (places.json, the county / region gazetteer, is read from next to the listings file;
+                        a missing one means no counties or regions)
 - LISTINGS_PHOTOS_PATH  the photo manifest (default photos.json next to the listings)
 - LISTINGS_PHOTOS_DIR   the photo files, served at /api/photos (default photos/ next
                         to the listings)
@@ -31,7 +33,8 @@ from starlette.responses import Response
 from starlette.types import Scope
 
 from .models import Listing
-from .repository import DEFAULT_DATA_PATH, PHOTOS_DIR_NAME, index_listings, load_listings
+from .places import build_candidates
+from .repository import DEFAULT_DATA_PATH, PHOTOS_DIR_NAME, PLACES_NAME, index_listings, load_gazetteer, load_listings
 from .routes import PHOTOS_URL_PATH, router
 from .validation import SearchValidationError
 
@@ -137,6 +140,8 @@ def create_app(
     app.state.listings = listings
     # Also the uniqueness check for injected listings; load_listings ran it on a file.
     app.state.listings_by_identity = index_listings(listings)
+    app.state.gazetteer = load_gazetteer(path.parent / PLACES_NAME)
+    app.state.place_candidates = build_candidates(listings, app.state.gazetteer)
     app.state.reference_date_provider = reference_date_provider or today_utc
 
     # Only needed when the frontend is served from a different origin than the

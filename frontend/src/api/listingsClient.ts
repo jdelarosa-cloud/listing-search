@@ -1,5 +1,5 @@
 import { FILTER_FIELDS } from "../searchState";
-import type { FieldError, ListingDetailResponse, SearchRequest, SearchResponse } from "./types";
+import type { FieldError, ListingDetailResponse, PlaceSuggestion, SearchRequest, SearchResponse } from "./types";
 
 /** The API rejected the parameters (HTTP 400) and said which ones. */
 export class ApiValidationError extends Error {
@@ -55,6 +55,28 @@ export function isAbortError(error: unknown): boolean {
 export async function searchListings(request: SearchRequest, signal?: AbortSignal): Promise<SearchResponse> {
   const response = await callApi(`/api/listings?${buildQueryString(request)}`, signal, "search again");
   return readResult<SearchResponse>(response);
+}
+
+/**
+ * Suggestions for the place being typed. Entries that do not have the documented shape are dropped, so an
+ * unexpected body can never put a malformed row in the list.
+ */
+export async function fetchPlaces(q: string, limit: number, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
+  const response = await callApi(`/api/places?${new URLSearchParams({ q, limit: String(limit) })}`, signal, "try again");
+  const body = await readResult<{ items?: unknown }>(response);
+  return Array.isArray(body.items) ? body.items.filter(isPlaceSuggestion) : [];
+}
+
+function isPlaceSuggestion(value: unknown): value is PlaceSuggestion {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.label === "string" &&
+    typeof item.value === "string" &&
+    typeof item.kind === "string" &&
+    typeof item.count === "number" &&
+    (item.detail === undefined || typeof item.detail === "string")
+  );
 }
 
 /** One listing by its identity, scored against `targetBudget` (recency only when it is blank or omitted). */

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiNotFoundError, ApiRequestError, ApiValidationError, buildQueryString, getListing, searchListings } from "./listingsClient";
+import { ApiNotFoundError, ApiRequestError, ApiValidationError, buildQueryString, fetchPlaces, getListing, searchListings } from "./listingsClient";
 import type { SearchRequest } from "./types";
 
 const BASE: SearchRequest = {
   minPrice: "",
   maxPrice: "",
   minBedrooms: "",
-  city: "",
+  location: "",
   keyword: "",
   targetBudget: "",
   pageSize: "10",
@@ -39,14 +39,14 @@ describe("buildQueryString", () => {
       minPrice: " 100000 ",
       maxPrice: "500000",
       minBedrooms: "2",
-      city: " Springfield ",
+      location: " Springfield ",
       keyword: "pet friendly",
       targetBudget: "450000",
       pageSize: "25",
       page: 3,
     });
     expect(query).toBe(
-      "minPrice=100000&maxPrice=500000&minBedrooms=2&city=Springfield&keyword=pet+friendly&targetBudget=450000&pageSize=25&page=3",
+      "minPrice=100000&maxPrice=500000&minBedrooms=2&location=Springfield&keyword=pet+friendly&targetBudget=450000&pageSize=25&page=3",
     );
   });
 });
@@ -57,8 +57,8 @@ describe("searchListings", () => {
     const fetchMock = vi.fn().mockResolvedValue(mockResponse(200, body));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(searchListings({ ...BASE, city: "Reston" })).resolves.toEqual(body);
-    expect(fetchMock).toHaveBeenCalledWith("/api/listings?city=Reston&pageSize=10&page=1", expect.anything());
+    await expect(searchListings({ ...BASE, location: "Reston" })).resolves.toEqual(body);
+    expect(fetchMock).toHaveBeenCalledWith("/api/listings?location=Reston&pageSize=10&page=1", expect.anything());
   });
 
   it("turns a 400 into an ApiValidationError carrying the field details", async () => {
@@ -201,5 +201,29 @@ describe("getListing", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
 
     await expect(getListing("MLS_A", "A2")).rejects.toBe(abort);
+  });
+});
+
+describe("fetchPlaces", () => {
+  const item = { label: "Reston, VA", value: "Reston, VA", kind: "city", count: 2 };
+
+  it("asks /api/places with the text and limit and returns well-formed items only", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse(200, { items: [item, { label: 3 }, null] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    await expect(fetchPlaces("Res & more", 8, controller.signal)).resolves.toEqual([item]);
+    expect(fetchMock).toHaveBeenCalledWith("/api/places?q=Res+%26+more&limit=8", { signal: controller.signal });
+  });
+
+  it("returns no items for a body without a list", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(200, { items: "x" })));
+    await expect(fetchPlaces("r", 8)).resolves.toEqual([]);
+  });
+
+  it("rejects with ApiRequestError when the API cannot be reached or errors", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    await expect(fetchPlaces("r", 8)).rejects.toBeInstanceOf(ApiRequestError);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockResponse(500, {})));
+    await expect(fetchPlaces("r", 8)).rejects.toBeInstanceOf(ApiRequestError);
   });
 });

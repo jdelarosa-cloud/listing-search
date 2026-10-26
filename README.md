@@ -54,7 +54,7 @@ pip install -r requirements-dev.txt
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Try it: http://127.0.0.1:8000/api/listings?city=Springfield&targetBudget=500000
+Try it: http://127.0.0.1:8000/api/listings?location=Springfield&targetBudget=500000
 and http://127.0.0.1:8000/api/listings/MLS_A/A2?targetBudget=500000
 (interactive docs at http://127.0.0.1:8000/docs).
 
@@ -71,12 +71,12 @@ sentence at the top ("Show me homes in ... around ... with ... bedrooms") and pr
 homes** (or Enter), click the `x` after a filled blank to drop that filter, or **Clear** to
 reset them and start over in the List. Click a row to open that listing's page (`/listing/<source>/<id>`); **Back to
 your N homes** returns to the same search and page. The
-search lives in the URL (`/?city=Springfield&targetBudget=500000&page=2`), so a search can
+search lives in the URL (`/?location=Springfield&targetBudget=500000&page=2`), so a search can
 be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (262 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`), filtering,
+Backend (388 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`, `location` and the places inputs), filtering, the `location` grammar (splitting, ZIP / state / country / county / region / city / street rules, qualifiers, the 200-character and 10-place limits, a stepped time guard) and the gazetteer loader, the `/api/places` suggestions (ordering, kinds, counts, zero-count items dropped, limits),
 scoring, the sort orders and their tie-breaks (including fractional prices whose price per sq ft only the exact quotient tells apart), pagination, search pipeline, HTTP contract including the single-listing endpoint
 and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
 envelope and any other photo lookup failure left as a 500):
@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (455 tests: the money blanks' number pad, the "$" shown while typing and the k / m tray (`withMoneySuffix`), money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic; a shorthand link re-run replaces its history entry) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
+Frontend (522 tests: the Location blank as a WAI-ARIA combobox (debounced request for the current place only, abort and stale answers, quiet failure, ArrowDown / ArrowUp / Enter / Escape / Tab, tap-to-pick without blurring, picking replacing only the current place, placement left / right / pinned / above through the shared `useFloatingPlacement` hook), `location` in the URL with legacy `city=` links read, the money blanks' number pad, the "$" shown while typing and the k / m tray (`withMoneySuffix`), money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic; a shorthand link re-run replaces its history entry) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -116,7 +116,8 @@ npm run build
 | `minPrice`     | number  | none    | plain decimal, >= 0; inclusive (`price >= minPrice`)             |
 | `maxPrice`     | number  | none    | plain decimal, >= 0; inclusive; must be >= `minPrice` when both given |
 | `minBedrooms`  | integer | none    | whole number >= 0; inclusive                                     |
-| `city`         | string  | none    | trimmed; exact match, case-insensitive                           |
+| `location`     | string  | none    | free text naming places (see below); at most 200 characters and 10 places |
+| `city`         | string  | none    | trimmed; exact match, case-insensitive (kept for compatibility; `location` is the richer filter) |
 | `keyword`      | string  | none    | trimmed; case-insensitive substring of `description`             |
 | `targetBudget` | number  | none    | plain decimal, > 0; used for scoring only, never filters         |
 | `page`         | integer | `1`     | whole number >= 1                                                |
@@ -236,6 +237,59 @@ An unknown `sort` (including a wrong-case one such as `PRICE_ASC`) is a 400 nami
 | 404    | `not_found`          | unknown path, unknown listing, or unknown photo file  |
 | 405    | `method_not_allowed` | e.g. `POST /api/listings` (`Allow` header is set)     |
 | 500    | `internal_error`     | a bug; the exception text is logged, never returned   |
+
+### `location`
+
+Free text that the server interprets. A listing is kept when **any** place named matches it; when
+`city` is also given, both must hold. Unrecognised text is not an error, it matches nothing (the
+page shows "No homes fit these filters").
+
+- **Several places**: separated by the whole word `or` (any case), `;` or `|`. `Orlando` and
+  `Oregon` are not split. Commas: `Reston, VA` (a place followed by a state or a US alias) is one
+  qualified place, otherwise commas separate places (`Reston, Vienna`, `20190, 22180`).
+  Consequence: the state code `OR` can only be written as `Oregon`.
+- **Each place is matched by the first rule that recognises it**:
+  1. **ZIP**: `20190`, `20190-1234` (first five digits) or a three-digit ZIP prefix (`201`).
+  2. **State**: a USPS code or full name for the 50 states, DC and Puerto Rico (`VA`, `virginia`).
+  3. **Country**: `US`, `U.S.`, `USA`, `U.S.A.`, `United States`, `United States of America`,
+     `America` match every listing. The data has no country field and is all US; other
+     countries are not recognised and match nothing.
+  4. **County or region** from `data/places.json` (`Fairfax County`, `Prince William County`,
+     `Northern Virginia` also written `NoVA` or `N. Virginia`), matched by ZIP.
+  5. **City**: equal to the listing's city, case-insensitively.
+  6. **Street / address**: the place's words must appear as a contiguous run of words in the
+     address, with street-type abbreviations expanded on both sides (St / Street, Ave / Avenue,
+     Rd / Road, Dr / Drive, Ct / Court, Ln / Lane, Blvd / Boulevard, Pl / Place, Cir / Circle,
+     Ter / Terrace, Pkwy / Parkway, Hwy / Highway). `Main St` finds "123 Main St, Apt 4B" and
+     "123 Main Street, Unit 4B"; `Elm` finds "55 Elm Ct" and "55 Elm Court". Text that starts with
+     a house number or ends with a street-type word goes straight to this rule.
+- **Qualifiers** must also hold: `Springfield, VA` is city and state, `Reston, MD` matches
+  nothing, `Fairfax County, VA` is county and state.
+- **Limits**: more than 200 characters gives 400 `location must be at most 200 characters`; more
+  than 10 places gives 400 `location can name at most 10 places`. The length is checked before
+  any parsing and parsing is linear-time.
+
+Examples: `location=20190`, `location=Reston, VA`, `location=NoVA`, `location=Reston or Vienna`,
+`location=Main St; 22030`.
+
+### `GET /api/places`
+
+Suggestions for the place being typed (the web app sends only the text after the last `or`, `;`
+or `|`). Query: `q` (trimmed, at most 100 characters, blank returns no items) and `limit`
+(1 to 20, default 8); invalid values give the usual 400 envelope.
+
+```json
+{"items": [{"label": "20190", "value": "20190", "kind": "zip", "detail": "Reston, VA", "count": 2}]}
+```
+
+Candidates are built once at startup from the listings and the gazetteer: cities (`Reston, VA`),
+ZIPs (detail is the city), states present (full name), counties (`Fairfax County, VA`), regions
+and streets (`Main St`, detail is the city). `q` matches a label that starts with it, or one of
+its words that starts with it, or a label's state code (`va`). `count` is the number of listings
+that searching `value` returns (the same matcher as `location`); candidates with a count of 0 are
+dropped. Order: label-prefix matches first (a state whose own code was typed counts), then
+word-prefix matches, within each by kind (city, zip, county, region, state, street), then label;
+at most `limit`.
 
 ### `GET /api/listings/{source}/{id}`
 
@@ -389,6 +443,15 @@ first: purely newest-first.
   silently gets a different page size than it asked for.
 - **Keyword search is a plain substring match**, so "pet" also matches "carpet". Word-level
   or stemmed matching was not asked for.
+- **`location` is free text interpreted on the server; `city` is unchanged.** `city` stays an
+  exact, case-insensitive city match so the documented contract and existing callers do not
+  change; the web app now sends `location` and still reads old `city=` links.
+- **The county and region table (`data/places.json`) is sample-area only and approximate.** It
+  covers Fairfax County, Prince William County and Northern Virginia, matched through the ZIPs of
+  the sample data. Independent cities such as Fairfax and Manassas are listed with the county a
+  buyer would name. A ZIP prefix is exactly three digits. There is no country field: the US
+  aliases match every listing and no other country is recognised. A missing `places.json` means
+  no counties or regions; a malformed one stops the server at startup with the file named.
 - **City is an exact, case-insensitive match after trimming.** Feeds can contain minor
   inconsistencies; a fuzzy match would hide which records were actually matched, so it
   was left out until there is a concrete rule to implement.
@@ -430,15 +493,17 @@ backend/
   app/
     main.py         app factory (create_app), CORS, error handlers, /api/photos static mount;
                     `uvicorn app.main:app`
-    routes.py       GET /api/listings and GET /api/listings/{source}/{id}: raw params ->
+    routes.py       GET /api/listings, GET /api/listings/{source}/{id} and GET /api/places: raw params ->
                     validation -> search / lookup -> JSON (photo URLs built here)
+    location.py     the `location` grammar: splitting into places, state / country tables, matcher
+    places.py       /api/places candidates (built at startup, with counts) and ranking
     validation.py   parse_search_query (defaults, limits, all errors at once) and
                     parse_target_budget (the single targetBudget value for the detail route)
     filtering.py    one predicate per filter, applied together
     scoring.py      budget/recency formulas, weights, rank order, `order(items, sort)`
     pagination.py   slice a ranked list into a Page
     search.py       filter -> score -> order -> paginate
-    repository.py   load the JSON file and the photo manifest; enforce the source+id identity rule and uniqueness
+    repository.py   load the JSON file, the photo manifest and the places.json gazetteer; enforce the source+id identity rule and uniqueness
                     and that every manifest key names a listing
     models.py       Listing and Photo dataclasses
   tests/            one test module per module above, plus test_api.py (HTTP contract)
@@ -467,6 +532,10 @@ frontend/
     setupTests.ts               jest-dom matchers, cleanup, window.scrollTo stub
     hooks/useListingSearch.ts   request lifecycle, abort + stale-response guard, last good result
     hooks/useListingDetail.ts   one listing: fetch, abort, not-found / error states
+    hooks/useFloatingPlacement.ts  where a box under a blank sits (left / right / pinned, below / above); shared by the k / m tray and the place suggestions
+    hooks/usePlaceSuggestions.ts   150 ms debounced, abortable /api/places lookup for the place being typed
+    places.ts                   the place being typed (text after the last or / ; / |) and replacing it
+    components/LocationBlank.tsx  the Location input as a WAI-ARIA combobox with its suggestions list
     api/listingsClient.ts       query-string building, fetch, error mapping (searchListings,
                                 getListing)
     api/listingsClient.test.ts
@@ -494,7 +563,7 @@ frontend/
     components/ResultsSkeleton.tsx  six shimmering placeholders (cards or rows), or one box the
                                 size of the map, before the first results
     components/ResultsIndex.tsx the ranked homes as a card grid or compact rows, dimmed while a search loads
-    components/EmptyResults.tsx no-match state with Clear city / Widen price range /
+    components/EmptyResults.tsx no-match state with Clear location / Widen price range /
                                 Clear keyword / Reset all filters
     components/ListingCard.tsx  one home as a grid card: carousel photo with rank, address and
                                 place, price and fit, facts, reason line
@@ -514,6 +583,7 @@ frontend/
     styles.css                  palette and type variables, layout, motion
   package.json / package-lock.json
 data/sample_listings.json       the supplied dataset (unchanged)
+data/places.json                county / region gazetteer (sample area only)
 data/photos.json                photo manifest: source:id -> [{file, caption}]
 data/photos/                    84 JPEGs, seven per listing (exterior, then rooms)
 ```
@@ -549,6 +619,19 @@ header, the page title and this README); the score is called **"fit"** everywher
   radius on rows, photos and panels, pills for buttons and small controls. Focus ring on
   every interactive element: 2 px ink outline with a 2 px offset (inside the button instead,
   on the buttons that sit over photos).
+- **Location blank**: the first blank is a free-text Location (`location` in the URL and the request;
+  an old `city=` link is read into it, and only `location` is written). It is a WAI-ARIA
+  combobox (`role="combobox"`, `aria-autocomplete="list"`, `aria-expanded`, `aria-controls`,
+  `aria-activedescendant`, a `role="listbox"` of `role="option"`). While focused, 150 ms after
+  typing stops it asks `/api/places` for the place being typed (the text after the last `or`,
+  `;` or `|`), aborting any request in flight and ignoring stale answers; a failed request shows
+  nothing. Each option shows the label, its detail in muted mono and "N homes". ArrowDown / ArrowUp
+  move the highlight (wrapping), Enter picks the highlighted option (and does not submit; with
+  none highlighted it submits), Escape closes the list, Tab moves on without picking; a tap
+  picks without blurring the input. Picking replaces only the place being typed, keeps focus,
+  and does not search by itself. The list floats under the blank with the same placement logic
+  as the k / m tray (`useFloatingPlacement`): left or right aligned inside the viewport, above
+  the blank when below would cover the action row or the visual viewport. At most 8 options.
 - **Search sentence**: the search is a sentence with editable blanks: "Show me homes in
   [anywhere] around [any budget] with [any]+ bedrooms. *Priced from* [no minimum] *to* [no
   maximum], *mentioning* [anything]." Each blank is a real `<input>`, an underlined italic word
@@ -556,7 +639,7 @@ header, the page title and this README); the score is called **"fit"** everywher
   content**: a hidden mirror span with the same font measures the text and sets the input's
   width (`AutoSizeInput`), re-measured when fonts finish loading and when the font size
   changes at a breakpoint; `field-sizing` is not used because Firefox and Safari lack it.
-  Accessible names stay the plain labels (`City`, `Target budget (USD)`, ...) via
+  Accessible names stay the plain labels (`Location`, `Target budget (USD)`, ...) via
   `aria-label`. Money blanks show "$500,000" while not focused (an overlay; the input keeps
   the typed `500000`). Money blanks open the phone's number pad (`inputmode="decimal"`); while one has focus a static, `aria-hidden` "$" is drawn before the digits (not part of the value) and a small tray under it offers **k** and **m** buttons ("Thousands (k)" / "Millions (m)", `aria-pressed`) that set, switch or remove the suffix without taking focus from the input, so the pad stays up ("60" + k searches for 60000); the tray opens above the blank instead when below would cover the search button or the keyboard. A filled blank has a small `x` button, `Remove filter: <label>`, that
   clears it and searches again from page 1; these replace the old chips. Enter in any blank
@@ -586,7 +669,7 @@ header, the page title and this README); the score is called **"fit"** everywher
   10 and the page sends its size explicitly).
 - **Default view**: every search opens in the List (the grid), budget or not. `view=map` is
   written to the URL only when the Map is chosen, and it survives later searches: the
-  sentence's `x` and the empty state's Clear city / Widen price range / Clear keyword keep it;
+  sentence's `x` and the empty state's Clear location / Widen price range / Clear keyword keep it;
   **Clear** and the empty state's **Reset all filters** start over, so they drop it and the new
   search opens in the List. The view on screen is always the URL's: the Map | List toggle takes
   effect at once, and so does browser Back / Forward onto a search with a different `view`; a

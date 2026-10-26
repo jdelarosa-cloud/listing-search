@@ -3,7 +3,7 @@ export interface SearchFormValues {
   minPrice: string;
   maxPrice: string;
   minBedrooms: string;
-  city: string;
+  location: string;
   keyword: string;
   targetBudget: string;
   pageSize: string;
@@ -74,4 +74,16 @@ export interface ListingDetailResponse extends ListingResult {
 export interface FieldError {
   field: string;
   message: string;
+}
+
+export type PlaceKind = "city" | "zip" | "county" | "region" | "state" | "street";
+
+/** One entry of GET /api/places. `value` is the text the Location blank receives. */
+export interface PlaceSuggestion {
+  label: string;
+  value: string;
+  kind: PlaceKind;
+  detail?: string;
+  /** How many homes searching `value` returns. */
+  count: number;
 }
