@@ -1,7 +1,8 @@
 """The search pipeline: filter -> score -> order -> paginate, run over homes (dedup.py).
 
-Each home is scored and ordered by its current record, so totals and pages count homes. The whole matching set is scored and ordered (by fit or the requested sort) before slicing, so
-page N is always the N-th slice of one globally ordered list.
+Each home is scored and ordered by its current record, so totals and pages count homes. The whole matching
+set is scored and ordered (by fit or the requested sort) before slicing, so page N is always
+the N-th slice of one globally ordered list.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ def search_listings(
     reference_date: date,
     gazetteer: Gazetteer | None = None,
 ) -> Page[ScoredListing]:
-    matched = apply_filters(list(homes), query, gazetteer)
+    matched = apply_filters(homes, query, gazetteer)
     scored = [
         ScoredListing(
             home.listing,

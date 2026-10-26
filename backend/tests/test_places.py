@@ -68,7 +68,8 @@ def test_items_carry_value_detail_and_count(client):
 
 
 def test_counts_match_what_searching_the_value_returns(client):
-    for item in items(client, q="a", limit=20):
+    for item in client.app.state.place_candidates:
+        item = item.to_json()
         total = client.get("/api/listings", params={"location": item["value"]}).json()["total"]
         assert total == item["count"], item
 

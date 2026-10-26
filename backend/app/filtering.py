@@ -15,28 +15,11 @@ filter on its own, because the feeds describe and place the same home differentl
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from .location import Gazetteer, LocationMatcher
 from .models import Home, Listing
 from .validation import SearchQuery
-
-
-def matches(listing: Listing, query: SearchQuery, location: LocationMatcher | None = None) -> bool:
-    if query.min_price is not None and listing.price < query.min_price:
-        return False
-    if query.max_price is not None and listing.price > query.max_price:
-        return False
-    if query.min_bedrooms is not None and listing.bedrooms < query.min_bedrooms:
-        return False
-    if query.city is not None and listing.city.strip().casefold() != query.city.casefold():
-        return False
-    if query.location is not None:
-        if location is None:
-            location = LocationMatcher(query.location, Gazetteer())
-        if not location.matches(listing):
-            return False
-    if query.keyword is not None and query.keyword.casefold() not in listing.description.casefold():
-        return False
-    return True
 
 
 def matches_home(home: Home, query: SearchQuery, location: LocationMatcher | None = None) -> bool:
@@ -63,8 +46,13 @@ def matches_home(home: Home, query: SearchQuery, location: LocationMatcher | Non
     return True
 
 
+def matches(listing: Listing, query: SearchQuery, location: LocationMatcher | None = None) -> bool:
+    """A single listing is a home with no other records, so this is the same check search runs."""
+    return matches_home(Home(listing), query, location)
+
+
 def apply_filters(
-    homes: list[Home], query: SearchQuery, gazetteer: Gazetteer | None = None
+    homes: Sequence[Home], query: SearchQuery, gazetteer: Gazetteer | None = None
 ) -> list[Home]:
     location = None
     if query.location is not None:

@@ -138,7 +138,8 @@ read the same way. Anything else is sent as typed and rejected by the API.
 
 **Pipeline:** group the records into homes (once, at startup; see section 6), filter the homes,
 score **every** match, sort the whole matching set, then slice the requested page. `total`,
-`totalPages` and the pages count **homes**, not records: the sample data's 12 records are 8 homes. Page N is therefore always the N-th slice of one globally
+`totalPages` and the pages count **homes**, not records: the sample data's 12 records are 8
+homes. Page N is therefore always the N-th slice of one globally
 ordered list (by fit, or by the requested `sort`).
 
 **Sorting.** The order is chosen by `sort`; the fit score is computed and returned for every
@@ -189,7 +190,7 @@ fit order, i.e. the score rounded to 9 places (descending), newer first, source,
       "priceChange": -2500.0
     }
   ],
-  "total": 4,
+  "total": 2,
   "page": 1,
   "pageSize": 10,
   "totalPages": 1,
@@ -299,9 +300,9 @@ ZIPs (detail is the city), states present (full name), counties (`Fairfax County
 and streets (`Main St`, detail is the city). `q` matches a label that starts with it, or one of
 its words that starts with it, or a label's state code (`va`). `count` is the number of homes
 that searching `value` returns (the same matcher as `location`; a home counts once when any of
-its records matches), so it always equals the search `total` for that value. Street suggestions
-are not de-duplicated (`Elm Ct` and `Elm Court` may both appear), though each counts the merged home once; candidates with a count of 0 are
-dropped. Order: label-prefix matches first (a state whose own code was typed counts), then
+its records matches), so it always equals the search `total` for that value. Street labels are
+compared on normalised words (`Ct` = `Court`), so `Elm Ct` and `Elm Court` give one suggestion,
+and it counts the merged home once. Candidates with a count of 0 are dropped. Order: label-prefix matches first (a state whose own code was typed counts), then
 word-prefix matches, within each by kind (city, zip, county, region, state, street), then label;
 at most `limit`.
 
@@ -419,7 +420,7 @@ The live app measures recency from today's UTC date, so its percentages drift do
 pinned table by roughly one point every six days (0.3 / 180 per day).
 
 A2 is $25k off (budget 0.90) and A5 is $30k off (0.88), and A5 is 2 days newer; A2 still wins
-because the budget weight is larger. A4 is the newest of the five but 22 % over budget, so it
+because the budget weight is larger. A4 is the second-newest of the five but 22 % over budget, so it
 lands last: budget dominates, recency separates near-equals. A7 is close to budget but 87 days
 old, so its recency drags it below A1.
 
@@ -481,7 +482,7 @@ first: purely newest-first.
   - *Out of scope.* Merging records within one feed (a relist); fuzzy matching (typos,
     reordered words) or matching on coordinates alone; composite records (first-listed date,
     days on market across feeds); a real price-history source; merging photos, descriptions or
-    status, or resolving a status conflict; de-duplicating street suggestions in `/api/places`.
+    status, or resolving a status conflict.
 - **Validation lives in one place, the backend.** The UI uses plain text inputs and shows
   the API's messages next to the blanks. That means every rule is tested once, at the API
   contract, and the UI can never disagree with the server. The cost: the browser does not
@@ -605,7 +606,7 @@ frontend/
     pages/ListingDetail.test.tsx
     components/SearchSentence.tsx  the search as a sentence: blanks, x clear buttons, Find homes / Clear
     components/AutoSizeInput.tsx  an input sized by a hidden mirror span; the "$500,000" display overlay
-    components/ResultsHeader.tsx  "4 homes fit · sorted by fit" (or by the chosen sort) with the range and page,
+    components/ResultsHeader.tsx  "2 homes fit · sorted by fit" (or by the chosen sort) with the range and page,
                                 and the Map | List toggle; in List a toolbar row below with
                                 Grid | Rows, Sort and Per page; in Map the "top 100 of N" note
     components/MapView.tsx      the Map view: the map beside (under, on a phone) a panel of the
@@ -781,7 +782,7 @@ header, the page title and this README); the score is called **"fit"** everywher
     matches the header says "Showing the top 100 of N homes". The Map needs no budget: without
     one each home's fit is the API's recency-only score. If the Map's request fails right after
     a switch from the List, it plots the List page kept from the previous search and the header
-    says how many and which ("Showing the 6 homes from your previous search, ranked 7–12 of 12");
+    says how many and which ("Showing the 2 homes from your previous search, ranked 7–8 of 8");
     while its own request is still loading, nothing is plotted.
   - **Layout**: from 768 px the map is on the left (about 60 %) and the panel on the right,
     together `min(70vh, 760px)` tall, the panel scrolling on its own; on a phone the map is on
@@ -802,7 +803,7 @@ header, the page title and this README); the score is called **"fit"** everywher
     at least that fit.
   - Without a budget only its age is drawn. Text pairings on the white plot, measured:
     ink-muted 6.7:1, cobalt-ink 6.9:1, signal-ink 5.6:1.
-- **Results header, paging and footer**: the header is two rows. The first is "4 homes fit ·
+- **Results header, paging and footer**: the header is two rows. The first is "2 homes fit ·
   sorted by fit" (or "No homes fit these filters") with the range and page in small mono, and
   the Map | List toggle at the right; the Map keeps to that one row. In List a second row, under a hairline, holds the
   smaller Grid | Rows toggle on the left and the Sort and Per page selects (small mono labels,
@@ -811,7 +812,7 @@ header, the page title and this README); the score is called **"fit"** everywher
   top of the results, and a button with nowhere to go is a light outline rather than a filled
   pill. The footer reads "Listings from MLS_A and MLS_B · fit
   measured from Oct 25, 2026 (today, UTC)"; the date part appears once a response has.
-- **Detail page**: "Back to your 4 homes" (or "Back to results" when the search on screen is
+- **Detail page**: "Back to your 2 homes" (or "Back to results" when the search on screen is
   not the one the link goes back to), the address as a large serif title, price in Geist, a
   mono facts strip with hairline cells, the photo carousel and map in hairline frames, and a
   "Why it fits" panel with the same fit badge and budget / recency bars.

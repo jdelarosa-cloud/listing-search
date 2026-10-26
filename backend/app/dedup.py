@@ -84,6 +84,8 @@ def distance_meters(a: Listing, b: Listing) -> float:
     return 2 * EARTH_RADIUS_METERS * math.asin(min(1.0, math.sqrt(h)))
 
 
+# `id` is last only to make the order total; a home has at most one record per source, so
+# source already decides any tie that gets that far.
 def _history_key(listing: Listing) -> tuple[int, float, str, str]:
     return (-listing.listed_date.toordinal(), listing.price, listing.source, listing.id)
 

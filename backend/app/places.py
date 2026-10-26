@@ -8,10 +8,11 @@ suggestion's "N homes" is exactly what searching that value returns.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .location import STATES, Gazetteer, LocationMatcher, normalise, split_places, street_words
-from .models import Home, Listing
+from .models import Home
 
 KIND_ORDER = ("city", "zip", "county", "region", "state", "street")
 
@@ -45,13 +46,9 @@ def _street_label(address: str) -> str | None:
     return " ".join(first) or None
 
 
-def build_candidates(
-    listings: list[Listing], gazetteer: Gazetteer, homes: list[Home] | None = None
-) -> list[Candidate]:
+def build_candidates(homes: Sequence[Home], gazetteer: Gazetteer) -> list[Candidate]:
     """Labels come from every record; counts are homes, a home counting once when any of its
     records matches (the same rule search applies)."""
-    if homes is None:
-        homes = [Home(listing) for listing in listings]
     raw: list[Candidate] = []
     seen: set[tuple[str, ...]] = set()
 
@@ -62,7 +59,7 @@ def build_candidates(
         seen.add(key)
         raw.append(Candidate(label, value, kind, 0, detail, state))
 
-    for listing in listings:
+    for listing in (r for home in homes for r in home.records):
         place = f"{listing.city}, {listing.state}"
         add(place, place, "city", None, listing.state.upper())
         add(listing.zip, listing.zip, "zip", place, listing.state.upper())

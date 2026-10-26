@@ -138,13 +138,13 @@ def create_app(
     path = data_path or _env_path("LISTINGS_DATA_PATH") or DEFAULT_DATA_PATH
     if listings is None:
         listings = load_listings(path, _env_path("LISTINGS_PHOTOS_PATH"))
-    app.state.listings = listings
+    app.state.listings = listings  # every record as loaded; search and places use app.state.homes
     # Also the uniqueness check for injected listings; load_listings ran it on a file.
     app.state.listings_by_identity = index_listings(listings)
     app.state.homes = group_homes(listings)
     app.state.homes_by_key = {r.key: home for home in app.state.homes for r in home.records}
     app.state.gazetteer = load_gazetteer(path.parent / PLACES_NAME)
-    app.state.place_candidates = build_candidates(listings, app.state.gazetteer, app.state.homes)
+    app.state.place_candidates = build_candidates(app.state.homes, app.state.gazetteer)
     app.state.reference_date_provider = reference_date_provider or today_utc
 
     # Only needed when the frontend is served from a different origin than the
