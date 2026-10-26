@@ -198,6 +198,24 @@ describe("clampBlankWidth", () => {
       expect(container.querySelector(".blank__prefix")).toBeNull();
     });
 
+    it("measures a value the formatter cannot format with the prefix whether focused or not, so the × never moves", async () => {
+      stubMirrorWidth();
+      const user = userEvent.setup();
+      render(<Prefixed initial="1,00" />);
+      const input = screen.getByLabelText("Budget");
+      expect(input.style.width).toBe("53px");
+      await user.click(input);
+      expect(input.style.width).toBe("53px");
+      await user.tab();
+      expect(input.style.width).toBe("53px");
+    });
+
+    it("measures only the placeholder for an empty blurred blank", () => {
+      stubMirrorWidth();
+      render(<Prefixed />);
+      expect(screen.getByLabelText("Budget").style.width).toBe("103px");
+    });
+
     it("is not drawn twice when the typed text starts with it", async () => {
       const user = userEvent.setup();
       const { container } = render(<Prefixed initial="$60" />);

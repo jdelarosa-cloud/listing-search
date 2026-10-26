@@ -73,8 +73,10 @@ export function AutoSizeInput({ value, placeholder, display, prefix, style, onFo
   const overlay = focused ? null : shownDisplay;
   const drawnPrefix = focused && prefix && !value.startsWith(prefix) ? prefix : "";
   const hidePlaceholder = focused && !!prefix && value === "";
-  // The placeholder stays in the measured text even while hidden, so focusing an empty blank never resizes it.
-  const text = value === "" ? placeholder : drawnPrefix + value;
+  // A blank with a value always measures with its prefix, focused or not, so focusing never moves the × even when the
+  // text has no formatted overlay. The placeholder stays in the measured text even while hidden, so focusing an empty blank never resizes it.
+  const measuredPrefix = prefix && value !== "" && !value.startsWith(prefix) ? prefix : "";
+  const text = value === "" ? placeholder : measuredPrefix + value;
   const prefixRef = useRef<HTMLSpanElement>(null);
   const [prefixWidth, setPrefixWidth] = useState(0);
 

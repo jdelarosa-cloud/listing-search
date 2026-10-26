@@ -39,27 +39,32 @@ const BLANKS: Record<FilterField, BlankSpec> = {
 
 export type MoneySuffix = "k" | "m";
 
-const MONEY_TEXT = /^(\s*\$?\s*[\d,]*\.?\d*)\s*([kKmM]?)\s*$/;
+// Linear on purpose: each optional part is tied to the token after it (no overlapping \s* runs), so a long run of
+// spaces cannot be split several ways and backtracked. Groups: the number with any "$" before it, the k / m suffix.
+const MONEY_TEXT = /^(\s*(?:\$\s*)?(?:\d[\d,]*(?:\.\d*)?|\.\d+))(?:\s*([km]))?\s*$/i;
 
-/** The k / m suffix currently typed after the number, or null (also null for text that is no number). */
-export function moneySuffixOf(value: string): MoneySuffix | null {
+/** Typed money text split into its number part and k / m suffix, or null when it is not a plain number a suffix can scale. */
+function parseScalableMoney(value: string): { base: string; suffix: MoneySuffix | null } | null {
   const match = MONEY_TEXT.exec(value);
-  if (!match || !/\d/.test(match[1])) return null;
-  return match[2] === "" ? null : (match[2].toLowerCase() as MoneySuffix);
+  if (!match) return null;
+  return { base: match[1].trimEnd(), suffix: match[2] ? (match[2].toLowerCase() as MoneySuffix) : null };
 }
 
 /**
  * Sets, switches or removes the k / m suffix of typed money text: "60" + k is
- * "60k", "60k" + m is "60m", "60k" + k is "60". A typed "$" is kept. Text with
- * no digits, or that is not a plain number, is returned unchanged.
+ * "60k", "60k" + m is "60m", "60k" + k is "60". A typed "$" is kept. Text that
+ * is not a plain number is returned unchanged.
  */
 export function withMoneySuffix(value: string, suffix: MoneySuffix): string {
-  const match = MONEY_TEXT.exec(value);
-  if (!match || !/\d/.test(match[1])) return value;
-  return match[1].trimEnd() + (moneySuffixOf(value) === suffix ? "" : suffix);
+  const parsed = parseScalableMoney(value);
+  if (!parsed) return value;
+  return parsed.base + (parsed.suffix === suffix ? "" : suffix);
 }
 
 const TRAY_EDGE_PX = 8;
+
+/** "left" and "right" align the tray to that side of the blank; a number pins it that many px from the blank's left edge. */
+type TrayPlacement = "left" | "right" | number;
 
 interface MoneySuffixTrayProps {
   value: string;
@@ -72,24 +77,49 @@ interface MoneySuffixTrayProps {
  */
 function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
   const tray = useRef<HTMLSpanElement>(null);
-  const [alignRight, setAlignRight] = useState(false);
-  const current = moneySuffixOf(value);
-  const hasDigits = /\d/.test(value);
+  const [placement, setPlacement] = useState<TrayPlacement>("left");
+  const scalable = parseScalableMoney(value);
+  const current = scalable?.suffix ?? null;
+  const canScale = scalable !== null;
 
-  // Measured when the tray appears: left-aligned unless that would run past the right edge of the viewport.
+  // Left-aligned to the blank if that fits the viewport, else right-aligned, else pinned to the viewport's left margin.
+  // Re-evaluated as the typed text changes the blank's width (and the sentence's wrapping) and on resize / rotation.
   useLayoutEffect(() => {
     const element = tray.current;
-    if (!element) return;
-    const blankLeft = element.parentElement?.getBoundingClientRect().left ?? 0;
-    setAlignRight(blankLeft + element.getBoundingClientRect().width > document.documentElement.clientWidth - TRAY_EDGE_PX);
-  }, []);
+    const blank = element?.parentElement;
+    if (!element || !blank) return;
+    const place = () => {
+      const viewport = document.documentElement.clientWidth || window.innerWidth;
+      const blankRect = blank.getBoundingClientRect();
+      const width = element.getBoundingClientRect().width;
+      if (blankRect.left + width <= viewport - TRAY_EDGE_PX) setPlacement("left");
+      else if (blankRect.right - width >= TRAY_EDGE_PX) setPlacement("right");
+      else setPlacement(TRAY_EDGE_PX - blankRect.left);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [value]);
+
+  // If the value changes (Back / Forward) so the focused button becomes disabled, give focus back to the input.
+  useLayoutEffect(() => {
+    const element = tray.current;
+    if (canScale || !element || !element.contains(document.activeElement)) return;
+    element.parentElement?.querySelector("input")?.focus();
+  }, [canScale]);
 
   const buttons: { suffix: MoneySuffix; name: string }[] = [
     { suffix: "k", name: "Thousands (k)" },
     { suffix: "m", name: "Millions (m)" },
   ];
   return (
-    <span className={alignRight ? "blank__tray blank__tray--right" : "blank__tray"} ref={tray}>
+    <span
+      className={placement === "right" ? "blank__tray blank__tray--right" : "blank__tray"}
+      style={typeof placement === "number" ? { left: `${placement}px` } : undefined}
+      ref={tray}
+      onPointerDown={(event) => event.preventDefault()}
+      onMouseDown={(event) => event.preventDefault()}
+    >
       {buttons.map(({ suffix, name }) => (
         <button
           key={suffix}
@@ -97,9 +127,7 @@ function MoneySuffixTray({ value, onPick }: MoneySuffixTrayProps) {
           className="blank__suffix"
           aria-label={name}
           aria-pressed={current === suffix}
-          disabled={!hasDigits}
-          onPointerDown={(event) => event.preventDefault()}
-          onMouseDown={(event) => event.preventDefault()}
+          disabled={!canScale}
           onClick={() => onPick(withMoneySuffix(value, suffix))}
         >
           {suffix}
