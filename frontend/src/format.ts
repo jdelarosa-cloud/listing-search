@@ -119,6 +119,22 @@ export function describeReason(price: number, listedDate: string, referenceDate:
   return { text: `${gap} · ${listed}`, tone: difference > 0 ? "over" : "under" };
 }
 
+/**
+ * "On MLS_A and MLS_B · price cut $500 (was $399,500)" for a home on more than one feed; null for a home on one
+ * feed, so those read exactly as before. The listing's own source comes first.
+ */
+export function describeSources(
+  listing: Pick<ListingResult, "source" | "price" | "alsoListed" | "priceChange">,
+): string | null {
+  if (listing.alsoListed.length === 0) return null;
+  const sources = [listing.source, ...listing.alsoListed.map((other) => other.source)];
+  const names = sources.length === 2 ? sources.join(" and ") : `${sources.slice(0, -1).join(", ")} and ${sources[sources.length - 1]}`;
+  const { priceChange } = listing;
+  if (priceChange === null || priceChange === 0) return `On ${names}`;
+  const kind = priceChange < 0 ? "cut" : "up";
+  return `On ${names} · price ${kind} ${formatPrice(Math.abs(priceChange))} (was ${formatPrice(listing.price - priceChange)})`;
+}
+
 export function formatDate(isoDate: string): string {
   return calendarDate.format(new Date(`${isoDate}T00:00:00Z`));
 }

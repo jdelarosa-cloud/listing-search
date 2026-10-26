@@ -30,14 +30,14 @@ def summary(client, **params):
     [
         ("res", [("Reston, VA", "city", 2)]),
         ("RES", [("Reston, VA", "city", 2)]),
-        ("fair", [("Fairfax, VA", "city", 2), ("Fairfax County, VA", "county", 11)]),
+        ("fair", [("Fairfax, VA", "city", 1), ("Fairfax County, VA", "county", 7)]),
         ("201", [("20110", "zip", 1), ("20151", "zip", 1), ("20190", "zip", 2)]),
-        ("northern", [("Northern Virginia", "region", 12)]),
-        ("virg", [("Virginia", "state", 12), ("Northern Virginia", "region", 12)]),
-        ("main", [("Main St", "street", 2)]),
-        ("oak av", [("Oak Ave", "street", 2)]),
+        ("northern", [("Northern Virginia", "region", 8)]),
+        ("virg", [("Virginia", "state", 8), ("Northern Virginia", "region", 8)]),
+        ("main", [("Main St", "street", 1)]),
+        ("oak av", [("Oak Ave", "street", 1)]),
         ("prince", [("Prince William County, VA", "county", 1)]),
-        ("springfield, v", [("Springfield, VA", "city", 4)]),
+        ("springfield, v", [("Springfield, VA", "city", 2)]),
         ("zzz", []),
     ],
 )
@@ -64,7 +64,7 @@ def test_items_carry_value_detail_and_count(client):
     zip_item = items(client, q="20190")[0]
     assert zip_item == {"label": "20190", "value": "20190", "kind": "zip", "detail": "Reston, VA", "count": 2}
     street = items(client, q="elm")[0]
-    assert street["detail"] == "Vienna, VA" and street["count"] == 2 and street["value"] == "Elm Ct"
+    assert street["detail"] == "Vienna, VA" and street["count"] == 1 and street["value"] == "Elm Ct"
 
 
 def test_counts_match_what_searching_the_value_returns(client):

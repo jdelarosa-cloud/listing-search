@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { describeFacts, describeReason, formatPrice, listingPath } from "../format";
+import { describeFacts, describeReason, describeSources, formatPrice, listingPath } from "../format";
 import { FitBadge } from "./FitBadge";
 import { ListingPhoto, StatusRibbon } from "./ListingPhoto";
 
@@ -21,6 +21,7 @@ interface ListingRowProps {
 export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSearch }: ListingRowProps) {
   const to = { pathname: listingPath(listing), search: linkSearch };
   const reason = describeReason(listing.price, listing.listedDate, referenceDate, listing.scoreBreakdown.budget === null ? null : targetBudget);
+  const sources = describeSources(listing);
   return (
     <article className="listing-row">
       <span className="listing-row__no" aria-hidden="true">
@@ -40,6 +41,7 @@ export function ListingRow({ listing, rank, referenceDate, targetBudget, linkSea
         <p className="listing-row__place">
           {listing.city}, {listing.state} {listing.zip}
         </p>
+        {sources && <p className="listing-row__sources">{sources}</p>}
       </div>
       <p className="listing-row__facts">{describeFacts(listing)}</p>
       <p className="listing-row__price">{formatPrice(listing.price)}</p>

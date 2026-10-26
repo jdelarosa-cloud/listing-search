@@ -40,15 +40,6 @@
      "relevanceScore": 0.7111111111111111
     },
     {
-     "key": "MLS_B:B8",
-     "id": "B8",
-     "source": "MLS_B",
-     "price": 527500.0,
-     "sqft": 1450,
-     "listedDate": "2026-08-30",
-     "relevanceScore": 0.7
-    },
-    {
      "key": "MLS_A:A1",
      "id": "A1",
      "source": "MLS_A",
@@ -58,24 +49,6 @@
      "relevanceScore": 0.6944444444444444
     },
     {
-     "key": "MLS_B:B7",
-     "id": "B7",
-     "source": "MLS_B",
-     "price": 452000.0,
-     "sqft": 980,
-     "listedDate": "2026-08-27",
-     "relevanceScore": 0.6833333333333333
-    },
-    {
-     "key": "MLS_B:B9",
-     "id": "B9",
-     "source": "MLS_B",
-     "price": 399500.0,
-     "sqft": 850,
-     "listedDate": "2026-08-25",
-     "relevanceScore": 0.6722222222222223
-    },
-    {
      "key": "MLS_B:B10",
      "id": "B10",
      "source": "MLS_B",
@@ -83,15 +56,6 @@
      "sqft": 1900,
      "listedDate": "2026-08-20",
      "relevanceScore": 0.6444444444444444
-    },
-    {
-     "key": "MLS_B:B11",
-     "id": "B11",
-     "source": "MLS_B",
-     "price": 465000.0,
-     "sqft": 1300,
-     "listedDate": "2026-08-15",
-     "relevanceScore": 0.6166666666666667
     },
     {
      "key": "MLS_A:A6",
@@ -118,25 +82,17 @@
      "MLS_A:A4",
      "MLS_A:A2",
      "MLS_A:A3",
-     "MLS_B:B8",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_B:B9",
      "MLS_B:B10",
-     "MLS_B:B11",
      "MLS_A:A6",
      "MLS_A:A7"
     ],
     "price_asc": [
      "MLS_A:A3",
-     "MLS_B:B9",
      "MLS_A:A6",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_B:B11",
      "MLS_A:A5",
      "MLS_A:A2",
-     "MLS_B:B8",
      "MLS_A:A7",
      "MLS_B:B10",
      "MLS_A:A4"
@@ -145,14 +101,10 @@
      "MLS_A:A4",
      "MLS_B:B10",
      "MLS_A:A7",
-     "MLS_B:B8",
      "MLS_A:A2",
      "MLS_A:A5",
-     "MLS_B:B11",
-     "MLS_B:B7",
      "MLS_A:A1",
      "MLS_A:A6",
-     "MLS_B:B9",
      "MLS_A:A3"
     ],
     "newest": [
@@ -160,12 +112,8 @@
      "MLS_A:A4",
      "MLS_A:A2",
      "MLS_A:A3",
-     "MLS_B:B8",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_B:B9",
      "MLS_B:B10",
-     "MLS_B:B11",
      "MLS_A:A6",
      "MLS_A:A7"
     ],
@@ -175,27 +123,19 @@
      "MLS_B:B10",
      "MLS_A:A6",
      "MLS_A:A2",
-     "MLS_B:B8",
      "MLS_A:A5",
-     "MLS_B:B11",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_A:A3",
-     "MLS_B:B9"
+     "MLS_A:A3"
     ],
     "price_per_sqft_asc": [
      "MLS_A:A6",
      "MLS_A:A7",
      "MLS_A:A4",
      "MLS_B:B10",
-     "MLS_B:B11",
      "MLS_A:A5",
      "MLS_A:A2",
-     "MLS_B:B8",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_A:A3",
-     "MLS_B:B9"
+     "MLS_A:A3"
     ]
    }
   },
@@ -219,33 +159,6 @@
      "sqft": 1300,
      "listedDate": "2026-09-04",
      "relevanceScore": 0.8343333333333334
-    },
-    {
-     "key": "MLS_B:B8",
-     "id": "B8",
-     "source": "MLS_B",
-     "price": 527500.0,
-     "sqft": 1450,
-     "listedDate": "2026-08-30",
-     "relevanceScore": 0.833
-    },
-    {
-     "key": "MLS_B:B11",
-     "id": "B11",
-     "source": "MLS_B",
-     "price": 465000.0,
-     "sqft": 1300,
-     "listedDate": "2026-08-15",
-     "relevanceScore": 0.7869999999999999
-    },
-    {
-     "key": "MLS_B:B7",
-     "id": "B7",
-     "source": "MLS_B",
-     "price": 452000.0,
-     "sqft": 980,
-     "listedDate": "2026-08-27",
-     "relevanceScore": 0.7706
     },
     {
      "key": "MLS_A:A1",
@@ -293,15 +206,6 @@
      "relevanceScore": 0.6305333333333333
     },
     {
-     "key": "MLS_B:B9",
-     "id": "B9",
-     "source": "MLS_B",
-     "price": 399500.0,
-     "sqft": 850,
-     "listedDate": "2026-08-25",
-     "relevanceScore": 0.6202666666666666
-    },
-    {
      "key": "MLS_A:A4",
      "id": "A4",
      "source": "MLS_A",
@@ -315,27 +219,19 @@
     "fit": [
      "MLS_A:A2",
      "MLS_A:A5",
-     "MLS_B:B8",
-     "MLS_B:B11",
-     "MLS_B:B7",
      "MLS_A:A1",
      "MLS_A:A7",
      "MLS_B:B10",
      "MLS_A:A6",
      "MLS_A:A3",
-     "MLS_B:B9",
      "MLS_A:A4"
     ],
     "price_asc": [
      "MLS_A:A3",
-     "MLS_B:B9",
      "MLS_A:A6",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_B:B11",
      "MLS_A:A5",
      "MLS_A:A2",
-     "MLS_B:B8",
      "MLS_A:A7",
      "MLS_B:B10",
      "MLS_A:A4"
@@ -344,14 +240,10 @@
      "MLS_A:A4",
      "MLS_B:B10",
      "MLS_A:A7",
-     "MLS_B:B8",
      "MLS_A:A2",
      "MLS_A:A5",
-     "MLS_B:B11",
-     "MLS_B:B7",
      "MLS_A:A1",
      "MLS_A:A6",
-     "MLS_B:B9",
      "MLS_A:A3"
     ],
     "newest": [
@@ -359,12 +251,8 @@
      "MLS_A:A4",
      "MLS_A:A2",
      "MLS_A:A3",
-     "MLS_B:B8",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_B:B9",
      "MLS_B:B10",
-     "MLS_B:B11",
      "MLS_A:A6",
      "MLS_A:A7"
     ],
@@ -374,27 +262,19 @@
      "MLS_B:B10",
      "MLS_A:A6",
      "MLS_A:A2",
-     "MLS_B:B8",
      "MLS_A:A5",
-     "MLS_B:B11",
-     "MLS_B:B7",
      "MLS_A:A1",
-     "MLS_A:A3",
-     "MLS_B:B9"
+     "MLS_A:A3"
     ],
     "price_per_sqft_asc": [
      "MLS_A:A6",
      "MLS_A:A7",
      "MLS_A:A4",
      "MLS_B:B10",
-     "MLS_B:B11",
      "MLS_A:A5",
      "MLS_A:A2",
-     "MLS_B:B8",
      "MLS_A:A1",
-     "MLS_B:B7",
-     "MLS_A:A3",
-     "MLS_B:B9"
+     "MLS_A:A3"
     ]
    }
   },

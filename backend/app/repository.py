@@ -1,8 +1,8 @@
 """Loads the JSON dataset (and its photo manifest) into memory.
 
-Deliberately does no filtering and no de-duplication: every supplied record
-(including "pending" listings and near-duplicates across feeds) is kept, because
-no requirement asks for them to be dropped. The only checks are on the record
+Deliberately does no filtering and drops nothing: every supplied record (including
+"pending" listings) is kept and reachable by its detail route. Records that describe one
+home across feeds are grouped for search by dedup.py, never dropped here. The only checks are on the record
 identity, since source + id is how we identify a record:
 
 - `(source, id)` must be unique (`index_listings`).

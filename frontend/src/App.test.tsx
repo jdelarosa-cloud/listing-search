@@ -62,6 +62,8 @@ function listing(overrides: Partial<ListingResult>): ListingResult {
     ].map(([slug, caption]) => ({ url: `/api/photos/${source}-${id}-${slug}.jpg`, caption })),
     relevanceScore: 0.76833,
     scoreBreakdown: { budget: 0.8, recency: 0.6944 },
+    alsoListed: [],
+    priceChange: null,
     ...overrides,
   };
 }

@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from .dedup import others_of, price_change
 from .scoring import ScoredListing, score_listing
 from .places import suggest
 from .search import search_listings
@@ -46,6 +47,17 @@ def serialize(item: ScoredListing) -> dict[str, Any]:
         ],
         "relevanceScore": item.score.total,
         "scoreBreakdown": {"budget": item.score.budget, "recency": item.score.recency},
+        "alsoListed": [
+            {
+                "key": other.key,
+                "source": other.source,
+                "id": other.id,
+                "price": other.price,
+                "listedDate": other.listed_date.isoformat(),
+            }
+            for other in item.also_listed
+        ],
+        "priceChange": price_change(listing, item.also_listed),
     }
 
 
@@ -79,7 +91,7 @@ def get_listings(
     )
     reference_date = request.app.state.reference_date_provider()
     result = search_listings(
-        request.app.state.listings, query, reference_date, request.app.state.gazetteer
+        request.app.state.homes, query, reference_date, request.app.state.gazetteer
     )
     return {
         "items": [serialize(item) for item in result.items],
@@ -104,7 +116,10 @@ def get_listing(
     if listing is None:
         raise HTTPException(status_code=404, detail=f"Listing {source}:{listing_id} not found")
     reference_date = request.app.state.reference_date_provider()
-    scored = ScoredListing(listing, score_listing(listing, budget, reference_date))
+    home = request.app.state.homes_by_key[listing.key]
+    scored = ScoredListing(
+        listing, score_listing(listing, budget, reference_date), others_of(home, listing)
+    )
     return {**serialize(scored), "referenceDate": reference_date.isoformat(), "targetBudget": budget}
 
 

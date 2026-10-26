@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { describeFacts, describeReason, formatDate, formatStatus, listingPath } from "../format";
+import { describeFacts, describeReason, describeSources, formatDate, formatStatus, listingPath } from "../format";
 import { formatMiles } from "../geo";
 import { CardCarousel } from "./CardCarousel";
 import { FitBadge } from "./FitBadge";
@@ -24,6 +24,7 @@ interface MapRowDetailsProps {
 export function MapRowDetails({ id, listing, distance, referenceDate, targetBudget, linkSearch }: MapRowDetailsProps) {
   const to = { pathname: listingPath(listing), search: linkSearch };
   const reason = describeReason(listing.price, listing.listedDate, referenceDate, listing.scoreBreakdown.budget === null ? null : targetBudget);
+  const sources = describeSources(listing);
   return (
     <section id={id} className="map-details" aria-label={`Details for ${listing.address}`}
       // The results region is polite; the row button's aria-expanded announces the opening, and reading the whole mini view too would be noise.
@@ -31,6 +32,7 @@ export function MapRowDetails({ id, listing, distance, referenceDate, targetBudg
     >
       <CardCarousel key={listing.key} listing={listing} to={to} />
       <p className="map-details__facts">{describeFacts(listing)}</p>
+      {sources && <p className="map-details__sources">{sources}</p>}
       <div className="map-details__fit">
         <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
         <p className={`map-details__reason reason--${reason.tone}`}>{reason.text}</p>

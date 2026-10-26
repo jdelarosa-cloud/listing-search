@@ -8,6 +8,7 @@ import {
   describeFit,
   describeListed,
   describeReason,
+  describeSources,
   formatCompactMoney,
   formatDate,
   formatMoneyText,
@@ -238,5 +239,30 @@ describe("normalizeMoney", () => {
     expect(parsePositiveBudget("abc")).toBeNull();
     expect(formatMoneyText("60k")).toBe("$60,000");
     expect(formatMoneyText("abc")).toBe("abc");
+  });
+});
+
+describe("describeSources", () => {
+  const base = { source: "MLS_A", price: 399000, alsoListed: [{ key: "MLS_B:B9", source: "MLS_B", id: "B9", price: 399500, listedDate: "2026-08-25" }], priceChange: -500 as number | null };
+
+  it("is null for a home on one feed, so it reads as before", () => {
+    expect(describeSources({ ...base, alsoListed: [], priceChange: null })).toBeNull();
+  });
+
+  it("names both feeds and the cut with the price it was", () => {
+    expect(describeSources(base)).toBe("On MLS_A and MLS_B · price cut $500 (was $399,500)");
+  });
+
+  it("reports an increase with the price it was", () => {
+    expect(describeSources({ ...base, price: 470000, priceChange: 5000 })).toBe("On MLS_A and MLS_B · price up $5,000 (was $465,000)");
+  });
+
+  it("gives the feeds alone when the price did not change", () => {
+    expect(describeSources({ ...base, priceChange: null })).toBe("On MLS_A and MLS_B");
+  });
+
+  it("lists three feeds with the listing's own first", () => {
+    const alsoListed = [...base.alsoListed, { key: "MLS_C:C1", source: "MLS_C", id: "C1", price: 400000, listedDate: "2026-08-20" }];
+    expect(describeSources({ ...base, alsoListed, priceChange: null })).toBe("On MLS_A, MLS_B and MLS_C");
   });
 });

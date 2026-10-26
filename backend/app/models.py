@@ -43,3 +43,19 @@ class Listing:
         `source` + `id` is unique across the whole dataset.
         """
         return f"{self.source}:{self.id}"
+
+
+@dataclass(frozen=True)
+class Home:
+    """One physical home: its current record plus the same home's records from other feeds.
+
+    `listing` is one real record, never a blend of several, so a search card and that
+    record's detail page always agree. `also_listed` is newest first.
+    """
+
+    listing: Listing
+    also_listed: tuple[Listing, ...] = ()
+
+    @property
+    def records(self) -> tuple[Listing, ...]:
+        return (self.listing, *self.also_listed)

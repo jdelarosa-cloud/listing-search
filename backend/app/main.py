@@ -32,6 +32,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 from starlette.types import Scope
 
+from .dedup import group_homes
 from .models import Listing
 from .places import build_candidates
 from .repository import DEFAULT_DATA_PATH, PHOTOS_DIR_NAME, PLACES_NAME, index_listings, load_gazetteer, load_listings
@@ -140,8 +141,10 @@ def create_app(
     app.state.listings = listings
     # Also the uniqueness check for injected listings; load_listings ran it on a file.
     app.state.listings_by_identity = index_listings(listings)
+    app.state.homes = group_homes(listings)
+    app.state.homes_by_key = {r.key: home for home in app.state.homes for r in home.records}
     app.state.gazetteer = load_gazetteer(path.parent / PLACES_NAME)
-    app.state.place_candidates = build_candidates(listings, app.state.gazetteer)
+    app.state.place_candidates = build_candidates(listings, app.state.gazetteer, app.state.homes)
     app.state.reference_date_provider = reference_date_provider or today_utc
 
     # Only needed when the frontend is served from a different origin than the

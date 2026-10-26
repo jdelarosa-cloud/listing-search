@@ -292,11 +292,11 @@ describe("orderListings mirrors the API's ordering", () => {
 describe("a sorted List page cut from a Map response", () => {
   const scenario = (sortOrders as { scenarios: FixtureScenario[] }).scenarios[1];
   const homes = scenario.fitItems as unknown as ListingResult[];
-  const mapResponse: SearchResponse = { items: homes, total: 12, page: 1, pageSize: 100, totalPages: 1, sort: "fit", referenceDate: "2026-10-23" };
+  const mapResponse: SearchResponse = { items: homes, total: 8, page: 1, pageSize: 100, totalPages: 1, sort: "fit", referenceDate: "2026-10-23" };
 
   it("is the API's order, sliced, with its sort and ranks counted in that order", () => {
-    const page = listPageFromMap(mapResponse, { ...REQ, pageSize: "6", page: 2, sort: "price_asc" });
-    expect(page?.items.map((item) => item.key)).toEqual(scenario.expected.price_asc.slice(6, 12));
+    const page = listPageFromMap(mapResponse, { ...REQ, pageSize: "3", page: 2, sort: "price_asc" });
+    expect(page?.items.map((item) => item.key)).toEqual(scenario.expected.price_asc.slice(3, 6));
     expect(page?.sort).toBe("price_asc");
   });
 

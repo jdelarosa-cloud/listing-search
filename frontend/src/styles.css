@@ -2225,3 +2225,25 @@ select:focus-visible,
   align-self: flex-start;
   text-decoration: none;
 }
+
+/* Secondary "On MLS_A and MLS_B · price cut ..." line for a home listed on more than one feed. */
+.listing-card__sources,
+.listing-row__sources,
+.map-details__sources,
+.detail__sources {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.detail__sources {
+  font-size: 0.875rem;
+}
+
+.also-listed {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}

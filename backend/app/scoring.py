@@ -64,6 +64,7 @@ class ScoreBreakdown:
 class ScoredListing:
     listing: Listing
     score: ScoreBreakdown
+    also_listed: tuple[Listing, ...] = ()
 
 
 def budget_score(price: float, target_budget: float) -> float:

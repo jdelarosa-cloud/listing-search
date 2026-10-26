@@ -1,7 +1,7 @@
 """Place suggestions for GET /api/places.
 
 The candidate list (cities, ZIPs, states, counties, regions, streets) and each candidate's
-listing count are computed once at startup, because the listings are fixed for the life of
+home count are computed once at startup, because the listings are fixed for the life of
 the process. Counts come from `LocationMatcher` run on the candidate's own `value`, so a
 suggestion's "N homes" is exactly what searching that value returns.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .location import STATES, Gazetteer, LocationMatcher, normalise, split_places, street_words
-from .models import Listing
+from .models import Home, Listing
 
 KIND_ORDER = ("city", "zip", "county", "region", "state", "street")
 
@@ -45,7 +45,13 @@ def _street_label(address: str) -> str | None:
     return " ".join(first) or None
 
 
-def build_candidates(listings: list[Listing], gazetteer: Gazetteer) -> list[Candidate]:
+def build_candidates(
+    listings: list[Listing], gazetteer: Gazetteer, homes: list[Home] | None = None
+) -> list[Candidate]:
+    """Labels come from every record; counts are homes, a home counting once when any of its
+    records matches (the same rule search applies)."""
+    if homes is None:
+        homes = [Home(listing) for listing in listings]
     raw: list[Candidate] = []
     seen: set[tuple[str, ...]] = set()
 
@@ -73,7 +79,7 @@ def build_candidates(listings: list[Listing], gazetteer: Gazetteer) -> list[Cand
     counted: list[Candidate] = []
     for candidate in raw:
         matcher = LocationMatcher(split_places(candidate.value), gazetteer)
-        count = sum(1 for listing in listings if matcher.matches(listing))
+        count = sum(1 for home in homes if any(matcher.matches(r) for r in home.records))
         if count > 0:
             counted.append(Candidate(**{**candidate.__dict__, "count": count}))
     return counted

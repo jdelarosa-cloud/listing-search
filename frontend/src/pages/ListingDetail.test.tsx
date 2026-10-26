@@ -38,6 +38,8 @@ const A2: ListingDetailResponse = {
   photos: PHOTOS,
   relevanceScore: 0.845,
   scoreBreakdown: { budget: 0.9, recency: 0.7166666666666667 },
+  alsoListed: [],
+  priceChange: null,
   referenceDate: "2026-10-23",
   targetBudget: 500000,
 };
@@ -89,6 +91,53 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks(); // the window.scrollTo spy
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});
+
+describe("ListingDetail, a home listed on two feeds", () => {
+  const A3: ListingDetailResponse = {
+    ...A2,
+    key: "MLS_A:A3",
+    id: "A3",
+    address: "789 Pine Rd",
+    price: 399000,
+    alsoListed: [{ key: "MLS_B:B9", source: "MLS_B", id: "B9", price: 399500, listedDate: "2026-08-25" }],
+    priceChange: -500,
+  };
+
+  it("shows the sources line and a link to the other record that keeps the query string", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A3)));
+    renderDetail("/listing/MLS_A/A3?city=Springfield&targetBudget=500000");
+
+    expect(await screen.findByText("On MLS_A and MLS_B · price cut $500 (was $399,500)")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "MLS_B · $399,500 · listed Aug 25, 2026" });
+    expect(link).toHaveAttribute("href", "/listing/MLS_B/B9?city=Springfield&targetBudget=500000");
+  });
+
+  it("on the older record's page shows the newer record and no price line of its own", async () => {
+    const older = {
+      ...A3,
+      key: "MLS_B:B9",
+      id: "B9",
+      source: "MLS_B",
+      price: 399500,
+      alsoListed: [{ key: "MLS_A:A3", source: "MLS_A", id: "A3", price: 399000, listedDate: "2026-09-01" }],
+      priceChange: null,
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, older)));
+    renderDetail("/listing/MLS_B/B9");
+
+    expect(await screen.findByText("On MLS_B and MLS_A")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "MLS_A · $399,000 · listed Sep 1, 2026" })).toHaveAttribute("href", "/listing/MLS_A/A3");
+  });
+
+  it("adds nothing for a home on one feed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(200, A2)));
+    renderDetail("/listing/MLS_A/A2");
+
+    await screen.findByRole("heading", { level: 1, name: "456 Oak Ave" });
+    expect(screen.queryByText(/^On MLS/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Also listed" })).not.toBeInTheDocument();
+  });
 });
 
 describe("ListingDetail", () => {

@@ -22,9 +22,9 @@ def heads(text: str) -> list[tuple[str, str | None, bool]]:
     return [(p.head, p.state, p.country) for p in split_places(text)]
 
 
-def ids(sample_listings, text: str) -> set[str]:
+def ids(sample_homes, text: str) -> set[str]:
     query = parse_search_query({"location": text})
-    return {l.id for l in apply_filters(sample_listings, query, GAZETTEER)}
+    return {h.listing.id for h in apply_filters(sample_homes, query, GAZETTEER)}
 
 
 @pytest.mark.parametrize(
@@ -59,53 +59,53 @@ def test_splitting(text, expected):
         ("20190", {"A4", "B10"}),
         ("20190-1234", {"A4", "B10"}),
         ("201", {"A4", "B10", "A6", "A7"}),
-        ("22151", {"B8"}),
-        ("va", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
-        ("Virginia", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
+        ("22151", {"A2"}),
+        ("va", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
+        ("Virginia", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
         ("md", set()),
         ("Maryland", set()),
-        ("USA", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
-        ("U.S.", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
-        ("United States of America", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
+        ("USA", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
+        ("U.S.", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
+        ("United States of America", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
         ("Canada", set()),
-        ("Fairfax County", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A7"}),
+        ("Fairfax County", {"A1", "A2", "A3", "A4", "B10", "A5", "A7"}),
         ("Prince William County", {"A6"}),
-        ("Northern Virginia", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
-        ("NoVA", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
-        ("N. Virginia", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
+        ("Northern Virginia", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
+        ("NoVA", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
+        ("N. Virginia", {"A1", "A2", "A3", "A4", "B10", "A5", "A6", "A7"}),
         ("reston", {"A4", "B10"}),
         ("RESTON", {"A4", "B10"}),
         ("Reston, VA", {"A4", "B10"}),
         ("Reston, MD", set()),
-        ("Fairfax County, VA", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A7"}),
+        ("Fairfax County, VA", {"A1", "A2", "A3", "A4", "B10", "A5", "A7"}),
         ("Fairfax County, MD", set()),
-        ("Springfield, VA", {"A1", "B7", "A2", "B8"}),
-        ("Main St", {"A1", "B7"}),
-        ("Main Street", {"A1", "B7"}),
-        ("main st.", {"A1", "B7"}),
-        ("123 Main", {"A1", "B7"}),
-        ("Oak Avenue", {"A2", "B8"}),
-        ("Oak Ave", {"A2", "B8"}),
-        ("Elm", {"A5", "B11"}),
-        ("Elm Court", {"A5", "B11"}),
-        ("55 Elm Ct", {"A5", "B11"}),
+        ("Springfield, VA", {"A1", "A2"}),
+        ("Main St", {"A1"}),
+        ("Main Street", {"A1"}),
+        ("main st.", {"A1"}),
+        ("123 Main", {"A1"}),
+        ("Oak Avenue", {"A2"}),
+        ("Oak Ave", {"A2"}),
+        ("Elm", {"A5"}),
+        ("Elm Court", {"A5"}),
+        ("55 Elm Ct", {"A5"}),
         ("Willow Way", {"A7"}),
         ("Birch Lane", {"A4"}),
         ("Maple Dr", {"B10"}),
         ("Cedar Boulevard", {"A6"}),
-        ("Pine Road", {"A3", "B9"}),
+        ("Pine Road", {"A3"}),
         ("Main Elm", set()),
         ("ain", set()),
         ("Atlantis", set()),
-        ("Reston or Vienna", {"A4", "B10", "A5", "B11"}),
-        ("Reston; 22030 | Oak Ave", {"A4", "B10", "A3", "B9", "A2", "B8"}),
-        ("Reston, Vienna", {"A4", "B10", "A5", "B11"}),
-        ("20190, 22180", {"A4", "B10", "A5", "B11"}),
+        ("Reston or Vienna", {"A4", "B10", "A5"}),
+        ("Reston; 22030 | Oak Ave", {"A4", "B10", "A3", "A2"}),
+        ("Reston, Vienna", {"A4", "B10", "A5"}),
+        ("20190, 22180", {"A4", "B10", "A5"}),
         ("Orlando", set()),
     ],
 )
-def test_matching_against_the_sample_data(sample_listings, text, expected):
-    assert ids(sample_listings, text) == expected
+def test_matching_against_the_sample_data(sample_homes, text, expected):
+    assert ids(sample_homes, text) == expected
 
 
 @pytest.mark.parametrize(
@@ -138,16 +138,16 @@ def test_unknown_county_without_a_gazetteer_matches_nothing():
     assert not matcher.matches(make_listing(zip="22030"))
 
 
-def test_location_and_city_must_both_hold(sample_listings):
+def test_location_and_city_must_both_hold(sample_homes):
     query = parse_search_query({"location": "VA", "city": "Reston"})
-    assert {l.id for l in apply_filters(sample_listings, query, GAZETTEER)} == {"A4", "B10"}
+    assert {h.listing.id for h in apply_filters(sample_homes, query, GAZETTEER)} == {"A4", "B10"}
     query = parse_search_query({"location": "Vienna", "city": "Reston"})
-    assert apply_filters(sample_listings, query, GAZETTEER) == []
+    assert apply_filters(sample_homes, query, GAZETTEER) == []
 
 
-def test_city_stays_an_exact_city_match(sample_listings):
-    assert apply_filters(sample_listings, SearchQuery(city="22150")) == []
-    assert apply_filters(sample_listings, SearchQuery(city="Reston, VA")) == []
+def test_city_stays_an_exact_city_match(sample_homes):
+    assert apply_filters(sample_homes, SearchQuery(city="22150")) == []
+    assert apply_filters(sample_homes, SearchQuery(city="Reston, VA")) == []
 
 
 def test_blank_location_is_no_filter():

@@ -6,7 +6,7 @@ import { FactsStrip } from "../components/FactsStrip";
 import { LocationMap } from "../components/LocationMap";
 import { PhotoCarousel } from "../components/PhotoCarousel";
 import { WhyItFits } from "../components/WhyItFits";
-import { formatPrice, normalizeMoney, plural } from "../format";
+import { describeSources, formatDate, formatPrice, listingPath, normalizeMoney, plural } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
 import { describeFieldError, filterKey, requestFromSearchParams } from "../searchState";
 
@@ -70,12 +70,13 @@ export function ListingDetail({ resultsOnScreen = null }: ListingDetailProps) {
         </div>
       )}
 
-      {state.status === "success" && <ListingView listing={state.listing} />}
+      {state.status === "success" && <ListingView listing={state.listing} linkSearch={location.search} />}
     </main>
   );
 }
 
-function ListingView({ listing }: { listing: ListingDetailResponse }) {
+function ListingView({ listing, linkSearch }: { listing: ListingDetailResponse; linkSearch: string }) {
+  const sources = describeSources(listing);
   return (
     <article className="detail">
       <PhotoCarousel key={listing.key} listing={listing} />
@@ -88,7 +89,23 @@ function ListingView({ listing }: { listing: ListingDetailResponse }) {
               {listing.city}, {listing.state} {listing.zip}
             </p>
             <p className="detail__price">{formatPrice(listing.price)}</p>
+            {sources && <p className="detail__sources">{sources}</p>}
           </header>
+
+          {listing.alsoListed.length > 0 && (
+            <section className="detail__section" aria-labelledby="also-listed-title">
+              <h2 id="also-listed-title">Also listed</h2>
+              <ul className="also-listed">
+                {listing.alsoListed.map((other) => (
+                  <li key={other.key}>
+                    <Link to={{ pathname: listingPath(other), search: linkSearch }}>
+                      {other.source} · {formatPrice(other.price)} · listed {formatDate(other.listedDate)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <FactsStrip listing={listing} />
 

@@ -29,6 +29,15 @@ export interface Photo {
   caption: string;
 }
 
+/** Another feed's record of the same home (see the README's de-duplication section). */
+export interface AlsoListed {
+  key: string;
+  source: string;
+  id: string;
+  price: number;
+  listedDate: string;
+}
+
 export interface ListingResult {
   key: string;
   id: string;
@@ -50,6 +59,10 @@ export interface ListingResult {
   photos: Photo[];
   relevanceScore: number;
   scoreBreakdown: ScoreBreakdown;
+  /** The home's other records, newest first; empty when it is on one feed only. */
+  alsoListed: AlsoListed[];
+  /** This price minus the previous record's: negative is a cut. Null when there is no earlier record or no change. */
+  priceChange: number | null;
 }
 
 export interface SearchResponse {

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { ListingResult } from "../api/types";
-import { describeFacts, describeReason, formatPrice, listingPath } from "../format";
+import { describeFacts, describeReason, describeSources, formatPrice, listingPath } from "../format";
 import { CardCarousel } from "./CardCarousel";
 import { FitBadge } from "./FitBadge";
 
@@ -20,6 +20,7 @@ interface ListingCardProps {
 export function ListingCard({ listing, rank, referenceDate, targetBudget, linkSearch }: ListingCardProps) {
   const to = { pathname: listingPath(listing), search: linkSearch };
   const reason = describeReason(listing.price, listing.listedDate, referenceDate, listing.scoreBreakdown.budget === null ? null : targetBudget);
+  const sources = describeSources(listing);
   return (
     <article className="listing-card">
       <div className="listing-card__photo">
@@ -42,6 +43,7 @@ export function ListingCard({ listing, rank, referenceDate, targetBudget, linkSe
           <FitBadge score={listing.relevanceScore} breakdown={listing.scoreBreakdown} />
         </div>
         <p className="listing-card__facts">{describeFacts(listing)}</p>
+        {sources && <p className="listing-card__sources">{sources}</p>}
         <p className={`listing-card__reason reason--${reason.tone}`}>{reason.text}</p>
       </div>
     </article>

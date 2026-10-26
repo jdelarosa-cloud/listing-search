@@ -76,7 +76,7 @@ be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (388 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`, `location` and the places inputs), filtering, the `location` grammar (splitting, ZIP / state / country / county / region / city / street rules, qualifiers, the 200-character and 10-place limits, a stepped time guard) and the gazetteer loader, the `/api/places` suggestions (ordering, kinds, counts, zero-count items dropped, limits),
+Backend (425 tests: repository, cross-feed de-duplication (address normalization, the match radius, newest-wins, price change, shuffled input), identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`, `location` and the places inputs), filtering, the `location` grammar (splitting, ZIP / state / country / county / region / city / street rules, qualifiers, the 200-character and 10-place limits, a stepped time guard) and the gazetteer loader, the `/api/places` suggestions (ordering, kinds, counts, zero-count items dropped, limits),
 scoring, the sort orders and their tie-breaks (including fractional prices whose price per sq ft only the exact quotient tells apart), pagination, search pipeline, HTTP contract including the single-listing endpoint
 and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
 envelope and any other photo lookup failure left as a 500):
@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (522 tests: the Location blank as a WAI-ARIA combobox (debounced request for the current place only, abort and stale answers, quiet failure, ArrowDown / ArrowUp / Enter / Escape / Tab, tap-to-pick without blurring, picking replacing only the current place, placement left / right / pinned / above through the shared `useFloatingPlacement` hook), `location` in the URL with legacy `city=` links read, the money blanks' number pad, the "$" shown while typing and the k / m tray (`withMoneySuffix`), money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic; a shorthand link re-run replaces its history entry) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
+Frontend (536 tests: the "On MLS_A and MLS_B · price cut ..." line on the card, row, Map panel and detail page, with links to the other records, the Location blank as a WAI-ARIA combobox (debounced request for the current place only, abort and stale answers, quiet failure, ArrowDown / ArrowUp / Enter / Escape / Tab, tap-to-pick without blurring, picking replacing only the current place, placement left / right / pinned / above through the shared `useFloatingPlacement` hook), `location` in the URL with legacy `city=` links read, the money blanks' number pad, the "$" shown while typing and the k / m tray (`withMoneySuffix`), money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic; a shorthand link re-run replaces its history entry) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -136,8 +136,9 @@ min price, max price) also accept `450k`, `1.2m`, `$450,000` and `450,000`, and 
 plain decimal (`450000`, `1200000`) in the URL and the request; a link carrying such a value is
 read the same way. Anything else is sent as typed and rejected by the API.
 
-**Pipeline:** filter the whole dataset, score **every** match, sort the whole matching set,
-then slice the requested page. Page N is therefore always the N-th slice of one globally
+**Pipeline:** group the records into homes (once, at startup; see section 6), filter the homes,
+score **every** match, sort the whole matching set, then slice the requested page. `total`,
+`totalPages` and the pages count **homes**, not records: the sample data's 12 records are 8 homes. Page N is therefore always the N-th slice of one globally
 ordered list (by fit, or by the requested `sort`).
 
 **Sorting.** The order is chosen by `sort`; the fit score is computed and returned for every
@@ -181,7 +182,11 @@ fit order, i.e. the score rounded to 9 places (descending), newer first, source,
         // ... five more: seven photos per listing
       ],
       "relevanceScore": 0.845,
-      "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 }
+      "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 },
+      "alsoListed": [
+        { "key": "MLS_B:B8", "source": "MLS_B", "id": "B8", "price": 527500.0, "listedDate": "2026-08-30" }
+      ],
+      "priceChange": -2500.0
     }
   ],
   "total": 4,
@@ -203,6 +208,12 @@ fit order, i.e. the score rounded to 9 places (descending), newer first, source,
 - `photos` lists the listing's photos in manifest order (seven per listing, a house tour that always starts with the `"Exterior"`), each
   with a `url` the API serves (see `GET /api/photos/{file}` below) and a `caption`. A listing
   with no photos has `"photos": []`.
+- `alsoListed` lists the home's **other** records from the other feeds, newest first
+  (`key`, `source`, `id`, `price`, `listedDate`); `[]` for a home on one feed. `priceChange` is
+  this record's price minus the price of the most recent record listed strictly before it
+  (negative is a cut, positive an increase); `null` when there is no earlier record, the
+  other record went live the same day, or the prices are equal. A search item is the home's
+  current (newest) record. See "Cross-feed de-duplication" in section 6.
 - `relevanceScore` is **unrounded**; the UI shows it as a whole percent (see Scoring).
 - `totalPages = ceil(total / pageSize)`, so it is `0` when nothing matches.
 - A valid filter that matches nothing is a **200 with `items: []`, `total: 0`**, not an error.
@@ -282,11 +293,14 @@ or `|`). Query: `q` (trimmed, at most 100 characters, blank returns no items) an
 {"items": [{"label": "20190", "value": "20190", "kind": "zip", "detail": "Reston, VA", "count": 2}]}
 ```
 
-Candidates are built once at startup from the listings and the gazetteer: cities (`Reston, VA`),
+Candidates are built once at startup from the listings (every record, so a zip that only one
+feed uses is still suggested) and the gazetteer: cities (`Reston, VA`),
 ZIPs (detail is the city), states present (full name), counties (`Fairfax County, VA`), regions
 and streets (`Main St`, detail is the city). `q` matches a label that starts with it, or one of
-its words that starts with it, or a label's state code (`va`). `count` is the number of listings
-that searching `value` returns (the same matcher as `location`); candidates with a count of 0 are
+its words that starts with it, or a label's state code (`va`). `count` is the number of homes
+that searching `value` returns (the same matcher as `location`; a home counts once when any of
+its records matches), so it always equals the search `total` for that value. Street suggestions
+are not de-duplicated (`Elm Ct` and `Elm Court` may both appear), though each counts the merged home once; candidates with a count of 0 are
 dropped. Order: label-prefix matches first (a state whose own code was typed counts), then
 word-prefix matches, within each by kind (city, zip, county, region, state, street), then label;
 at most `limit`.
@@ -299,6 +313,10 @@ would be in a search.
 | Parameter      | Type   | Default | Rule                                                        |
 | -------------- | ------ | ------- | ----------------------------------------------------------- |
 | `targetBudget` | number | none    | same rule and same error messages as in `GET /api/listings` |
+
+Any of the 12 records can be fetched, including the older record of a merged home (`MLS_B/B9`
+returns B9's own data, lists A3 in `alsoListed` and has `priceChange: null`; `MLS_A/A3` lists
+B9 and has `priceChange: -500`). A current record's response equals its search item.
 
 **Success (200)**: the same object as one search item, plus the `referenceDate` it was
 scored on and the `targetBudget` it was scored against (the parsed number, so the UI
@@ -314,6 +332,8 @@ explains the budget score from what the server actually used, not from the raw U
   "...": "every other field of a search item, photos included",
   "relevanceScore": 0.845,
   "scoreBreakdown": { "budget": 0.9, "recency": 0.7166666666666667 },
+  "alsoListed": [{ "key": "MLS_B:B8", "source": "MLS_B", "id": "B8", "price": 527500.0, "listedDate": "2026-08-30" }],
+  "priceChange": -2500.0,
   "referenceDate": "2026-10-23",
   "targetBudget": 500000.0
 }
@@ -386,17 +406,22 @@ score = 0.7 * budget_score + 0.3 * recency_score        (all three values in [0,
 | ----------- | -------- | ------------ | ------ | ------- | --------- |
 | MLS_A:A2    | 525,000  | 09-02 (51 d) | 0.900  | 0.717   | **0.845** |
 | MLS_A:A5    | 470,000  | 09-04 (49 d) | 0.880  | 0.728   | **0.834** |
-| MLS_B:B8    | 527,500  | 08-30 (54 d) | 0.890  | 0.700   | **0.833** |
 | MLS_A:A1    | 450,000  | 08-29 (55 d) | 0.800  | 0.694   | **0.768** |
+| MLS_A:A7    | 540,000  | 07-28 (87 d) | 0.840  | 0.517   | **0.743** |
 | MLS_A:A4    | 610,000  | 09-03 (50 d) | 0.560  | 0.722   | **0.609** |
+
+These are rows of the 8 homes of the sample data after de-duplication (section 6): A2, A5 and A1
+are each the newer of two records, and scoring uses that record's own price and listed date, so a
+home's score matches its detail page. Before de-duplication the older feed's MLS_B:B8 ($527,500,
+08-30) ranked separately at 0.833, right behind A5.
 
 The live app measures recency from today's UTC date, so its percentages drift down from this
 pinned table by roughly one point every six days (0.3 / 180 per day).
 
-A2 beats B8 although B8 is slightly closer in price? No: A2 is $25k off (budget 0.90) and
-B8 is $27.5k off (0.89), and A2 is 3 days newer, so it wins on both. A4 is the newest of
-the five but 22 % over budget, so it lands last: budget dominates, recency separates
-near-equals.
+A2 is $25k off (budget 0.90) and A5 is $30k off (0.88), and A5 is 2 days newer; A2 still wins
+because the budget weight is larger. A4 is the newest of the five but 22 % over budget, so it
+lands last: budget dominates, recency separates near-equals. A7 is close to budget but 87 days
+old, so its recency drags it below A1.
 
 Fit is still computed and returned for every home under every `sort` (see the sorting table in
 section 4); only the order changes, and the Map always stays ranked by fit.
@@ -419,10 +444,44 @@ first: purely newest-first.
   *default* manifest or directory means "no photos"; an explicitly configured path that does
   not exist fails at startup. A photo file that is missing on disk is not checked: its URL
   404s and the UI shows a placeholder with the address initials.
-- **Every supplied record is kept.** Pending listings and the near-duplicate pairs across
-  MLS_A / MLS_B are all returned. No status filter and no de-duplication, because no
-  requirement asks for either; both are easy to add as another predicate in
-  `filtering.py` if asked.
+- **Every supplied record is kept.** Pending listings and both records of a duplicated home
+  stay loaded and reachable at their detail routes. There is no status filter, because no
+  requirement asks for one; it is easy to add as another predicate in `filtering.py`.
+- **Cross-feed de-duplication: one result per home.** Four homes appear in both feeds
+  (123 Main St Apt 4B, 456 Oak Ave, 789 Pine Rd, 55 Elm Ct). Every record stays loaded and
+  reachable at its detail route, but search groups the records into homes once at startup
+  (`backend/app/dedup.py`) and filters, scores, orders and paginates homes, so `total`
+  counts homes (8 in the sample data, not 12).
+  - *Match rule.* Two records are the same home when they come from **different feeds**, their
+    addresses are equal after normalization (case, punctuation, street-type words such as
+    `Street`/`St`, directions, and unit words `Apt`/`Unit`/`Suite`/`#` all mapped to one form;
+    a unit and no unit do not match), and their coordinates are within **100 m**. Records of
+    one feed are never merged (within a feed `id` is the identity). Grouping is deterministic
+    whatever the input order, and a record joins a group only if it is within the radius of
+    **every** member (no chaining).
+  - *Deliberately not compared.* Zip, city and state: these can differ between
+    feeds, and the sample data shows it (A2 says 22150, B8 says 22151). Price, beds and
+    description are not compared either. Proximity alone is never enough: A4 (22 Birch Ln) and
+    B10 (100 Maple Dr) are both in Reston, ~600 m apart, and stay two homes.
+  - *Newest record wins; price change.* A home's records are its listing history. The most
+    recently listed record is the current listing (ties: lower price, then source, then id): its
+    price, photos, description and `listedDate` are what the result shows, and recency is scored
+    from its date. The difference from the previous record is `priceChange` (A1 -$2,000,
+    A2 -$2,500, A3 -$500, A5 +$5,000). **This is an inference:** `listedDate` is when a feed
+    went live, not when a price changed, and there is no price-update timestamp. Newest-wins
+    is chosen over lowest-price-wins because the newer record is the latest information; the
+    lowest price would show Elm Ct at $465,000, a price the seller appears to have raised. The
+    current record is always one real record, never a blend, so a card and its detail page agree.
+  - *Filters.* Numeric filters (`minPrice`, `maxPrice`, `minBedrooms`) use the **current**
+    record, since that is the price the user sees: Elm Ct is now $470,000, so `maxPrice=468000`
+    drops it even though B11 listed it at $465,000. Text filters (`city`, `location`,
+    `keyword`) pass when **any** record of the home passes, each filter on its own, because the
+    feeds describe the same home differently (`keyword=renovated` is only in B8's text,
+    `location=22151` only matches B8's zip).
+  - *Out of scope.* Merging records within one feed (a relist); fuzzy matching (typos,
+    reordered words) or matching on coordinates alone; composite records (first-listed date,
+    days on market across feeds); a real price-history source; merging photos, descriptions or
+    status, or resolving a status conflict; de-duplicating street suggestions in `/api/places`.
 - **Validation lives in one place, the backend.** The UI uses plain text inputs and shows
   the API's messages next to the blanks. That means every rule is tested once, at the API
   contract, and the UI can never disagree with the server. The cost: the browser does not
@@ -499,13 +558,14 @@ backend/
     places.py       /api/places candidates (built at startup, with counts) and ranking
     validation.py   parse_search_query (defaults, limits, all errors at once) and
                     parse_target_budget (the single targetBudget value for the detail route)
-    filtering.py    one predicate per filter, applied together
+    dedup.py        cross-feed grouping of records into homes, address normalization, price change
+    filtering.py    one predicate per filter, applied together (on homes; numeric on the current record, text on any)
     scoring.py      budget/recency formulas, weights, rank order, `order(items, sort)`
     pagination.py   slice a ranked list into a Page
-    search.py       filter -> score -> order -> paginate
+    search.py       filter -> score -> order -> paginate, over homes
     repository.py   load the JSON file, the photo manifest and the places.json gazetteer; enforce the source+id identity rule and uniqueness
                     and that every manifest key names a listing
-    models.py       Listing and Photo dataclasses
+    models.py       Listing, Photo and Home dataclasses
   tests/            one test module per module above, plus test_api.py (HTTP contract)
   requirements.txt / requirements-dev.txt   pinned dependencies
 frontend/

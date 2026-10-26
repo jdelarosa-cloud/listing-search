@@ -18,7 +18,7 @@ from .factories import REFERENCE_DATE, make_listing
 ITEM_FIELDS = {
     "key", "id", "source", "address", "city", "state", "zip", "price", "bedrooms", "bathrooms",
     "sqft", "latitude", "longitude", "listedDate", "status", "description", "photos",
-    "relevanceScore", "scoreBreakdown",
+    "relevanceScore", "scoreBreakdown", "alsoListed", "priceChange",
 }
 JPEG_MAGIC = b"\xff\xd8"
 
@@ -36,8 +36,8 @@ def test_default_request_returns_first_page_of_everything(client):
     body = response.json()
     assert set(body) == {"items", "total", "page", "pageSize", "totalPages", "sort", "referenceDate"}
     assert body["sort"] == "fit"
-    assert (body["total"], body["page"], body["pageSize"], body["totalPages"]) == (12, 1, 10, 2)
-    assert len(body["items"]) == 10
+    assert (body["total"], body["page"], body["pageSize"], body["totalPages"]) == (8, 1, 10, 1)
+    assert len(body["items"]) == 8
     assert body["referenceDate"] == "2026-10-23"
     assert set(body["items"][0]) == ITEM_FIELDS
 
@@ -77,16 +77,16 @@ def test_city_with_no_matches_is_a_successful_empty_result(client):
 
 def test_pagination_first_last_and_beyond(client):
     first = client.get("/api/listings", params={"pageSize": 5, "page": 1}).json()
-    last = client.get("/api/listings", params={"pageSize": 5, "page": 3}).json()
-    beyond = client.get("/api/listings", params={"pageSize": 5, "page": 4}).json()
+    last = client.get("/api/listings", params={"pageSize": 5, "page": 2}).json()
+    beyond = client.get("/api/listings", params={"pageSize": 5, "page": 3}).json()
 
-    assert (len(first["items"]), first["totalPages"]) == (5, 3)
-    assert (len(last["items"]), last["page"]) == (2, 3)
+    assert (len(first["items"]), first["totalPages"]) == (5, 2)
+    assert (len(last["items"]), last["page"]) == (3, 2)
     assert beyond["items"] == []
-    assert (beyond["total"], beyond["page"], beyond["totalPages"]) == (12, 4, 3)
+    assert (beyond["total"], beyond["page"], beyond["totalPages"]) == (8, 3, 2)
 
-    all_keys = [i["key"] for page in (first, client.get("/api/listings", params={"pageSize": 5, "page": 2}).json(), last) for i in page["items"]]
-    assert len(all_keys) == 12 and len(set(all_keys)) == 12
+    all_keys = [i["key"] for page in (first, last) for i in page["items"]]
+    assert len(all_keys) == 8 and len(set(all_keys)) == 8
 
 
 def test_validation_error_response_shape(client):
@@ -384,8 +384,8 @@ def test_detail_returns_one_listing_scored_for_the_budget(client):
 
 def test_detail_matches_the_same_listing_in_search_results(client):
     params = {"targetBudget": "500000", "city": "Springfield"}
-    from_search = next(i for i in client.get("/api/listings", params=params).json()["items"] if i["key"] == "MLS_B:B8")
-    detail = client.get("/api/listings/MLS_B/B8", params={"targetBudget": "500000"}).json()
+    from_search = next(i for i in client.get("/api/listings", params=params).json()["items"] if i["key"] == "MLS_A:A2")
+    detail = client.get("/api/listings/MLS_A/A2", params={"targetBudget": "500000"}).json()
 
     assert {k: v for k, v in detail.items() if k not in {"referenceDate", "targetBudget"}} == from_search
 
@@ -482,7 +482,7 @@ def sample_scenarios():
 
 
 @pytest.mark.parametrize("sort", ["fit", "price_asc", "price_desc", "newest", "size_desc", "price_per_sqft_asc"])
-def test_every_sort_lists_all_twelve_homes_in_the_fixture_order(client, sort):
+def test_every_sort_lists_all_eight_homes_in_the_fixture_order(client, sort):
     without_budget, with_budget = sample_scenarios()
     assert all_keys(client, sort=sort) == without_budget["expected"][sort]
     assert all_keys(client, sort=sort, targetBudget="500000") == with_budget["expected"][sort]
@@ -491,7 +491,7 @@ def test_every_sort_lists_all_twelve_homes_in_the_fixture_order(client, sort):
 def test_sorts_against_the_sample_data(client):
     body = client.get("/api/listings", params={"sort": "price_asc", "pageSize": 100}).json()
     prices = [item["price"] for item in body["items"]]
-    assert prices == sorted(prices) and len(prices) == 12
+    assert prices == sorted(prices) and len(prices) == 8
     assert body["items"][0]["address"] == "789 Pine Rd" and body["items"][0]["price"] == 399000
     body = client.get("/api/listings", params={"sort": "price_per_sqft_asc", "pageSize": 100}).json()
     assert [item["address"] for item in body["items"][:3]] == ["300 Cedar Blvd", "42 Willow Way", "22 Birch Ln"]

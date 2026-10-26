@@ -14,7 +14,6 @@ def make_listing(**overrides: Any) -> Listing:
     fields: dict[str, Any] = dict(
         id="A1",
         source="MLS_A",
-        address="1 Test St",
         city="Springfield",
         state="VA",
         zip="22150",
@@ -29,4 +28,7 @@ def make_listing(**overrides: Any) -> Listing:
         description="A nice home",
     )
     fields.update(overrides)
+    # Distinct per (source, id) so unrelated test listings never de-duplicate into one home;
+    # tests that want a merge set address and coordinates explicitly.
+    fields.setdefault("address", f"{fields['id']} {fields['source']} Test St")
     return Listing(**fields)

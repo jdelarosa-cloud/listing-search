@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.scoring import ScoreBreakdown, ScoredListing, order, rank, score_listing
+from app.dedup import group_homes
 from app.search import search_listings
 from app.validation import SORT_OPTIONS, SearchQuery
 
@@ -126,7 +127,7 @@ def test_fit_float_noise_stays_a_tie_under_another_sort():
 
 
 def test_pagination_with_a_sort_continues_the_same_sorted_list():
-    listings = [make_listing(id=f"h{i:02d}", price=100_000 + 7_000 * ((i * 5) % 11)) for i in range(11)]
+    listings = group_homes([make_listing(id=f"h{i:02d}", price=100_000 + 7_000 * ((i * 5) % 11)) for i in range(11)])
     query = dict(sort="price_asc", page_size=4)
     pages = [search_listings(listings, SearchQuery(page=p, **query), REFERENCE_DATE) for p in (1, 2, 3)]
     whole = search_listings(listings, SearchQuery(sort="price_asc", page_size=100), REFERENCE_DATE)
@@ -198,7 +199,8 @@ def test_fractional_prices_per_sqft_order_by_the_exact_quotient_of_the_doubles()
     assert ids(order(items, "price_per_sqft_asc")) == ["f6", "f5", "f1", "f2", "f8", "f7", "f3", "f4", "f10", "f9"]
 
 
-def build_sort_fixture(sample_listings) -> dict:
+def build_sort_fixture(sample_homes) -> dict:
+    sample_listings = [home.listing for home in sample_homes]
     scenarios = []
     for name, listings, budget in (
         ("sample homes, no budget", sample_listings, None),
@@ -217,6 +219,6 @@ def build_sort_fixture(sample_listings) -> dict:
     return {"scenarios": scenarios}
 
 
-def test_frontend_fixture_matches_the_backend_orders(sample_listings):
-    expected = build_sort_fixture(sample_listings)
+def test_frontend_fixture_matches_the_backend_orders(sample_homes):
+    expected = build_sort_fixture(sample_homes)
     assert json.loads(FIXTURE_PATH.read_text(encoding="utf-8")) == expected

@@ -127,6 +127,8 @@ function listing(id: string, address: string, latitude: number, longitude: numbe
     photos: [],
     relevanceScore,
     scoreBreakdown: { budget: 0.9, recency: 0.7 },
+    alsoListed: [],
+    priceChange: null,
   };
 }
 
