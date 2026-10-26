@@ -31,7 +31,9 @@ describe("currentPlace", () => {
     ["Reston, or Vienna", "Vienna"],
     ["Reston, OR or Vi", "Vi"],
     ["Reston or", ""],
-    ["Reston ; OR", ""],
+    ["Reston ; OR", "OR"],
+    ["Portland, OR or Seattle, WA", "Seattle, WA"],
+    ["OR, USA", "OR, USA"],
     ["or Reston", "Reston"],
     ["door Reston", "door Reston"],
   ])("%j is typing %j", (value, expected) => {
@@ -57,7 +59,12 @@ describe("replaceCurrentPlace", () => {
   });
 });
 
-const STEPS = [8, 10, 12, 14, 16, 32, 64, 128, 200, 250, 500, 1_000, 2_000, 4_000];
+// Each step at most 25% bigger than the last (2 characters apart up to 24), so a backtracking regression fails at the
+// first slow step, even on an engine many times faster than Node, before a later step can take seconds.
+const STEPS = [
+  8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 200, 250, 320, 400, 500, 640, 800,
+  1_000, 1_250, 1_600, 2_000, 2_500, 3_200, 4_000,
+];
 const BUDGET_MS = 50;
 
 /** Grows the input step by step so a backtracking regression fails at the first slow step instead of hanging. */
@@ -68,6 +75,8 @@ describe("currentPlaceStart speed", () => {
     ["only o and r", (n) => "or".repeat(n)],
     ["separators", (n) => ";|".repeat(n)],
     ["letters then or", (n) => `${"a".repeat(n)} or`],
+    ["or between commas", (n) => ", or".repeat(n)],
+    ["or then spaces", (n) => `or${" ".repeat(n)}x`],
   ])("stays fast on %s", (_name, make) => {
     for (const size of STEPS) {
       const text = make(size);
@@ -95,7 +104,10 @@ describe("currentPlaceStart speed", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
-  it("finds the start without scanning twice", () => {
+  it("returns the index just after the last separator", () => {
     expect(currentPlaceStart("a or b")).toBe(4);
+    expect(currentPlaceStart("Reston; Vi")).toBe(7);
+    expect(currentPlaceStart("Portland, OR or Se")).toBe(15);
+    expect(currentPlaceStart("Springfield, OR")).toBe(0);
   });
 });

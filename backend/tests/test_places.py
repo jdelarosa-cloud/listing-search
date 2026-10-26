@@ -121,7 +121,7 @@ def test_q_of_exactly_100_characters_is_accepted(client):
 
 
 def _counts_equal_the_matcher(listings, gazetteer):
-    gazetteer = gazetteer.with_cities(l.city for l in listings)
+    gazetteer = gazetteer.with_places((l.city, l.state) for l in listings)
     candidates = build_candidates(listings, gazetteer)
     assert candidates
     for candidate in candidates:

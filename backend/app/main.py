@@ -141,8 +141,9 @@ def create_app(
     # Also the uniqueness check for injected listings; load_listings ran it on a file.
     app.state.listings_by_identity = index_listings(listings)
     gazetteer = load_gazetteer(path.parent / PLACES_NAME)
-    # With the listings' city names, so a city is not also read as a street (location.py).
-    app.state.gazetteer = gazetteer.with_cities(listing.city for listing in listings)
+    # With the listings' cities and their states, so a city is not also read as a street and a
+    # state's name with a code (`Virginia, MN`) is a city only where one is listed (location.py).
+    app.state.gazetteer = gazetteer.with_places((listing.city, listing.state) for listing in listings)
     app.state.place_candidates = build_candidates(listings, app.state.gazetteer)
     app.state.reference_date_provider = reference_date_provider or today_utc
 

@@ -12,21 +12,44 @@ function neighbour(value: string, index: number, step: number): string {
   return "";
 }
 
+/** What can stand either side of Oregon's code ("" is an end of the text). */
+const PIECE_EDGES = ["", ",", ";", "|"];
+
+/** The index of the first non-space character from `index` on, or `value.length`. */
+function skipSpaces(value: string, index: number): number {
+  let i = index;
+  while (i < value.length && value[i].trim() === "") i++;
+  return i;
+}
+
+/** The letters `or` (any case) at `index`, not followed by a letter or digit. */
+function isWordOr(value: string, index: number): boolean {
+  return (
+    (value[index] === "o" || value[index] === "O") &&
+    (value[index + 1] === "r" || value[index + 1] === "R") &&
+    !isWordCharacter(value[index + 2])
+  );
+}
+
 /**
- * Whether the `or` at `index` is Oregon's state code rather than the separator word: it follows a comma and ends the
- * place ("Springfield, OR", "Reston, OR, USA"). "Reston, or Vienna" and a trailing "Reston or " still separate.
+ * Whether the `or` at `index` is Oregon's state code rather than the separator word: the previous non-space character
+ * is a comma, `;`, `|` or the start, and the next non-space text is the end, a comma, `;`, `|` or the word `or`
+ * ("Springfield, OR", "Reston, OR, USA", "OR, USA", "Reston ; OR", "Portland, OR or Seattle, WA"). "or Reston",
+ * "Reston, or Vienna" and a trailing "Reston or " still separate. Mirrors `_is_state_code_or` in
+ * backend/app/location.py.
  */
 function isStateCodeOr(value: string, index: number): boolean {
-  return neighbour(value, index - 1, -1) === "," && ["", ",", ";", "|"].includes(neighbour(value, index + 2, 1));
+  if (!PIECE_EDGES.includes(neighbour(value, index - 1, -1))) return false;
+  const after = skipSpaces(value, index + 2);
+  return after === value.length || ",;|".includes(value[after]) || isWordOr(value, after);
 }
 
 /**
  * Where the place being typed starts: just after the last `;`, `|` or whole word `or` (any case), or 0. Oregon's
- * code is not a separator: `, OR` at the end of a place, and a text that is only "or". Mirrors the API's splitting
- * rule (backend/app/location.py). One pass, no backtracking, so any length of pasted text is safe.
+ * code is not a separator (`isStateCodeOr`). Mirrors the API's splitting rule (backend/app/location.py). One pass
+ * with each run of spaces looked at no more than twice, no backtracking, so any length of pasted text is safe.
  */
 export function currentPlaceStart(value: string): number {
-  if (value.trim().toLowerCase() === "or") return 0;
   let start = 0;
   for (let i = 0; i < value.length; i++) {
     const character = value[i];

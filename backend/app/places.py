@@ -16,14 +16,14 @@ street in every city, and the detail says which city when there is one, else "N 
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from .location import (
     STATES,
     Gazetteer,
     LocationMatcher,
     Place,
-    compile_place,
+    compile_places,
     contains_run,
     normalise,
     split_places,
@@ -34,6 +34,10 @@ from .models import Listing
 KIND_ORDER = ("city", "zip", "county", "region", "state", "street")
 
 
+def _words(label: str) -> list[str]:
+    return label.replace(",", " ").split()
+
+
 @dataclass(frozen=True)
 class Candidate:
     label: str
@@ -42,6 +46,14 @@ class Candidate:
     count: int
     detail: str | None = None
     state: str | None = None  # USPS code, so "va" finds everything in Virginia
+    # The label normalised and split into words once, when the candidate is built, for `suggest`.
+    key: str = field(init=False, repr=False, compare=False)
+    key_words: tuple[str, ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        key = normalise(self.label)
+        object.__setattr__(self, "key", key)
+        object.__setattr__(self, "key_words", tuple(_words(key)))
 
     def to_json(self) -> dict[str, object]:
         item: dict[str, object] = {
@@ -113,7 +125,12 @@ class _Index:
 
 
 def build_candidates(listings: list[Listing], gazetteer: Gazetteer) -> list[Candidate]:
-    gazetteer = gazetteer.with_cities(listing.city for listing in listings)
+    """Every suggestion with its count, dropping those with none.
+
+    `gazetteer` must be the one searches use, already knowing the listings' cities (`create_app`
+    attaches them once, `Gazetteer.with_places`): a count equals a search's total only when both
+    read a city name, and a state's name qualified by a code, the same way.
+    """
     raw: list[Candidate] = []
     seen: set[tuple[str, str]] = set()
     streets: dict[tuple[str, ...], tuple[str, list[tuple[str, str]]]] = {}
@@ -149,18 +166,15 @@ def build_candidates(listings: list[Listing], gazetteer: Gazetteer) -> list[Cand
     counted: list[Candidate] = []
     for candidate in raw:
         specs = split_places(candidate.value)
-        if len(specs) == 1:
-            count = index.count(compile_place(specs[0], gazetteer))
-        else:
+        places = compile_places(specs, gazetteer)
+        if len(places) == 1:
+            count = index.count(places[0])
+        else:  # a label that reads as several places (an `or` in a street name): count by scanning
             matcher = LocationMatcher(specs, gazetteer)
             count = sum(1 for listing in listings if matcher.matches(listing))
         if count > 0:
-            counted.append(Candidate(**{**candidate.__dict__, "count": count}))
+            counted.append(replace(candidate, count=count))
     return counted
-
-
-def _words(label: str) -> list[str]:
-    return label.replace(",", " ").split()
 
 
 def suggest(candidates: list[Candidate], q: str, limit: int) -> list[Candidate]:
@@ -171,11 +185,11 @@ def suggest(candidates: list[Candidate], q: str, limit: int) -> list[Candidate]:
         return []
     ranked: list[tuple[int, int, str, Candidate]] = []
     for candidate in candidates:
-        label = normalise(candidate.label)
+        label = candidate.key
         is_state_code = candidate.state is not None and needle == candidate.state.casefold()
         if label.startswith(needle) or (candidate.kind == "state" and is_state_code):
             tier = 0
-        elif any(word.startswith(needle) for word in _words(label)) or is_state_code:
+        elif any(word.startswith(needle) for word in candidate.key_words) or is_state_code:
             tier = 1
         else:
             continue

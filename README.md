@@ -76,7 +76,7 @@ be bookmarked or shared and browser Back/Forward move between searches.
 
 ## 3. Test it
 
-Backend (492 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`, `location` and the places inputs), filtering, the `location` grammar (splitting, ZIP / state / country / county / region / city / street rules, qualifiers, the 200-character and 10-place limits, Oregon's `OR` and `Washington, DC`, known cities versus streets, a stepped time guard that restarts small so a backtracking regression fails fast) and the gazetteer loader, the `/api/places` suggestions (ordering, kinds, counts equal to the matcher on the sample and synthetic data, a scaling test, one item per street, zero-count items dropped, limits),
+Backend (575 tests: repository, identity rule and photo manifest (every listing has seven photos, exterior first, and every file the manifest names exists), validation (including `sort`, `location` and the places inputs), filtering, the `location` grammar (splitting, ZIP / state / country / county / region / city / street rules, qualifiers, the 200-character and 10-place limits, Oregon's `OR` (after a comma, `;` or `|`, before another `or`, at the start), `Washington, DC` and `D.C.`, a state's name with another state's code read as a city only when the listings have that city in that state (`Washington, DC` is always the District), known cities versus streets, a stepped time guard that restarts small so a backtracking regression fails fast) and the gazetteer loader, the `/api/places` suggestions (ordering, kinds, counts equal to the matcher on the sample and synthetic data, a scaling test, one item per street, zero-count items dropped, limits),
 scoring, the sort orders and their tie-breaks (including fractional prices whose price per sq ft only the exact quotient tells apart), pagination, search pipeline, HTTP contract including the single-listing endpoint
 and photo serving, with unknown, illegal and traversal photo names all pinned to the 404
 envelope and any other photo lookup failure left as a 500):
@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (569 tests: the Location blank as a WAI-ARIA combobox (debounced request for the current place only, abort and stale answers, quiet failure, ArrowDown / ArrowUp / Enter / Escape / Tab, tap-to-pick without blurring, picking replacing only the current place, placement left / right / pinned, below by default and above only when it fits better, height capped to the room, through the shared `useFloatingPlacement` hook), `location` in the URL with legacy `city=` links read, the money blanks' number pad, the "$" shown while typing and the k / m tray (`withMoneySuffix`), money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic; a shorthand link re-run replaces its history entry) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
+Frontend (593 tests: the Location blank as a WAI-ARIA combobox (debounced request for the current place only, abort and stale answers, quiet failure, ArrowDown / ArrowUp / Enter / Escape / Tab, tap-to-pick without blurring, picking replacing only the current place, placement left / right / pinned, below by default and above only when it fits better, height capped to the room, through the shared `useFloatingPlacement` hook), `location` in the URL with legacy `city=` links read, the money blanks' number pad, the "$" shown while typing and the k / m tray (`withMoneySuffix`), money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic; a shorthand link re-run replaces its history entry) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -247,15 +247,21 @@ page shows "No homes fit these filters").
 - **Several places**: separated by the whole word `or` (any case), `;` or `|`. `Orlando` and
   `Oregon` are not split. Commas: `Reston, VA` (a place followed by a state or a US alias) is one
   qualified place, otherwise commas separate places (`Reston, Vienna`, `20190, 22180`).
-  Oregon's code: an `or` whose previous non-space character is a comma is the state code `OR`
-  when the next non-space character is the end of the text, a comma, `;` or `|`
-  (`Springfield, OR`, `Reston, OR, USA`); the text `OR` alone is Oregon too (0 homes in the
-  sample). `Reston, or Vienna` and a trailing `Reston or ` (still typing) are separators. The web
-  app's "place being typed" uses the same rule (checked against one shared fixture,
+  Oregon's code: an `or` is the state code `OR`, not a separator, when the previous non-space
+  character is a comma, `;`, `|` or the start of the text and the next non-space text is the
+  end, a comma, `;`, `|` or another word `or`. So `Springfield, OR`, `Reston, OR, USA`, `OR`
+  alone, `OR, USA`, `Reston ; OR` and `Portland, OR or Seattle, WA` (Portland in Oregon, or
+  Seattle in Washington) all name Oregon (0 homes in the sample), while `or Reston`,
+  `Reston, or Vienna` and a trailing `Reston or ` (still typing) are separators. The web app's
+  "place being typed" uses the same rule (checked against one shared fixture,
   `frontend/src/placeSplits.fixture.json`).
-  In a place qualified by a two-letter code the head is a city, county or street, never a state:
-  `Washington, DC` is the city Washington in DC (0 homes in the sample), while `Washington`
-  alone is the state. (`VA, MD` and `Virginia, Maryland` stay two states.)
+  A state's full name followed by another code is read in one of three ways. `Washington, DC`
+  (also `Washington, D.C.`) is always the District of Columbia, never the state of Washington.
+  `Virginia, MN` is the city when a listing is in a city of that name in that state (the
+  listings' city / state pairs, built once at startup). Otherwise it is the two states: the
+  sample has no city named Virginia, so `Virginia, MD` and `Virginia, MD, DC` find every
+  Virginia home. `Washington` alone is always the state; `VA, MD` and `Virginia, Maryland` stay
+  two states.
   A full address with its city, `22 Birch Ln, Reston, VA`, is read as separate places by the comma
   rule: the street `22 Birch Ln` and `Reston, VA`, so it returns that street's homes plus all of
   Reston. `Reston VA` without a comma is one unknown phrase (no city has that name and no address
@@ -263,6 +269,7 @@ page shows "No homes fit these filters").
 - **Each place is matched by the first rule that recognises it**:
   1. **ZIP**: `20190`, `20190-1234` (first five digits) or a three-digit ZIP prefix (`201`).
   2. **State**: a USPS code or full name for the 50 states, DC and Puerto Rico (`VA`, `virginia`).
+     DC may also be written `D.C.`; no other dotted code is accepted (`V.A.` matches nothing).
   3. **Country**: `US`, `U.S.`, `USA`, `U.S.A.`, `United States`, `United States of America`,
      `America` match every listing. The data has no country field and is all US; other
      countries are not recognised and match nothing.
@@ -290,7 +297,7 @@ Examples: `location=20190`, `location=Reston, VA`, `location=NoVA`, `location=Re
 ### `GET /api/places`
 
 Suggestions for the place being typed (the web app sends only the text after the last `or`, `;`
-or `|`). Query: `q` (trimmed, at most 100 characters, blank returns no items) and `limit`
+or `|`, Oregon's `OR` aside). Query: `q` (trimmed, at most 100 characters, blank returns no items) and `limit`
 (1 to 20, default 8); invalid values give the usual 400 envelope.
 
 ```json
@@ -642,7 +649,7 @@ header, the page title and this README); the score is called **"fit"** everywher
   combobox (`role="combobox"`, `aria-autocomplete="list"`, `aria-expanded`, `aria-controls`,
   `aria-activedescendant`, a `role="listbox"` of `role="option"`). While focused, 150 ms after
   typing stops it asks `/api/places` for the place being typed (the text after the last `or`,
-  `;` or `|`), aborting any request in flight and ignoring stale answers; a failed request shows
+  `;` or `|`, Oregon's `OR` aside), aborting any request in flight and ignoring stale answers; a failed request shows
   nothing. Each option shows the label, its detail in muted mono and "N homes". ArrowDown / ArrowUp
   move the highlight (wrapping), Enter picks the highlighted option (and does not submit; with
   none highlighted it submits), Escape closes the list, Tab moves on without picking; a tap

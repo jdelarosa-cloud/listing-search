@@ -58,13 +58,32 @@ def ids(sample_listings, text: str) -> set[str]:
         ("Reston, OR, USA", [("reston", "OR", True)]),
         ("Reston, OR; Vienna", [("reston", "OR", False), ("vienna", None, False)]),
         ("Reston, OR | Vienna, VA", [("reston", "OR", False), ("vienna", "VA", False)]),
-        ("Reston, OR or Vienna", [("reston", None, False), ("vienna", None, False)]),
-        ("Reston ; OR", [("reston", None, False)]),
+        ("Reston, OR or Vienna", [("reston", "OR", False), ("vienna", None, False)]),
+        ("Springfield, OR or Reston", [("springfield", "OR", False), ("reston", None, False)]),
+        ("Portland, OR or Seattle, WA", [("portland", "OR", False), ("seattle", "WA", False)]),
+        ("Reston ; OR", [("reston", None, False), ("or", None, False)]),
+        ("Reston |OR", [("reston", None, False), ("or", None, False)]),
+        ("OR, USA", [("or", None, True)]),
+        ("Reston | OR, USA", [("reston", None, False), ("or", None, True)]),
+        ("OR, WA", [("or", None, False), ("wa", None, False)]),
+        ("OR, Portland", [("or", None, False), ("portland", None, False)]),
+        ("OR or WA", [("or", None, False), ("wa", None, False)]),
+        ("OR or", [("or", None, False)]),
+        ("or Reston", [("reston", None, False)]),
+        ("Reston; or Vienna", [("reston", None, False), ("vienna", None, False)]),
+        ("Reston or or Vienna", [("reston", None, False), ("vienna", None, False)]),
+        ("OR orlando", [("orlando", None, False)]),
         ("OR", [("or", None, False)]),
         ("or", [("or", None, False)]),
         ("  Or  ", [("or", None, False)]),
         ("Washington, DC", [("washington", "DC", False)]),
         ("Washington, DC, USA", [("washington", "DC", True)]),
+        ("Washington, D.C.", [("washington", "DC", False)]),
+        ("Washington, d.c", [("washington", "DC", False)]),
+        ("D.C.", [("d.c", None, False)]),
+        ("D.C., VA", [("d.c", None, False), ("va", None, False)]),
+        ("Virginia, MD", [("virginia", "MD", False)]),  # city or two states: decided when matching
+        ("Virginia, MD, DC", [("virginia", "MD", False), ("dc", None, False)]),
         ("Washington", [("washington", None, False)]),
         ("Virginia, Maryland", [("virginia", None, False), ("maryland", None, False)]),
         ("Reston, VA", [("reston", "VA", False)]),
@@ -77,7 +96,8 @@ def ids(sample_listings, text: str) -> set[str]:
         ("  Reston   Town  ", [("reston town", None, False)]),
         ("N. Virginia.", [("n. virginia", None, False)]),
         ("", []),
-        (" or ; | ,", []),
+        (" ; | ,", []),
+        (" or ; | ,", [("or", None, False)]),  # an `or` that is a place of its own is Oregon
     ],
 )
 def test_splitting(text, expected):
@@ -142,6 +162,15 @@ def test_splitting(text, expected):
         ("PR", set()),
         ("Puerto Rico", set()),
         ("Reston, or Vienna", {"A4", "B10", "A5", "B11"}),
+        ("Reston, OR or Vienna", {"A5", "B11"}),
+        ("OR, USA", set()),
+        ("Reston ; OR", {"A4", "B10"}),
+        ("Washington, D.C.", set()),
+        ("D.C.", set()),
+        ("V.A.", set()),
+        ("Virginia, MD", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
+        ("Maryland, VA", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
+        ("Virginia, MD, DC", {"A1", "B7", "A2", "B8", "A3", "B9", "A4", "B10", "A5", "B11", "A6", "A7"}),
     ],
 )
 def test_matching_against_the_sample_data(sample_listings, text, expected):
@@ -191,8 +220,9 @@ def test_city_stays_an_exact_city_match(sample_listings):
 
 
 def test_blank_location_is_no_filter():
-    for blank in (None, "", "   ", " or ; | "):
+    for blank in (None, "", "   ", " ; | , "):
         assert parse_search_query({"location": blank}).location is None
+    assert parse_search_query({"location": " or ; | "}).location is not None  # Oregon
 
 
 def test_length_limit_uses_the_usual_error():
@@ -243,11 +273,15 @@ def test_the_length_check_runs_before_any_parsing(monkeypatch):
         lambda n: "a," * (n // 2),
         lambda n: "va," * (n // 3),
         lambda n: "1 " * (n // 2),
+        lambda n: ", or" * (n // 4),
+        lambda n: "or" + " " * (n - 3) + "x",
     ],
 )
 def test_parsing_and_matching_are_linear_time(build):
     listing = make_listing()
-    for size in (8, 10, 12, 14, 16, 32, 64, 128, 200):
+    # Each step at most 25% (and 2 to 8 characters) bigger than the last, so a backtracking
+    # regression fails at the first slow step before a later one can take seconds.
+    for size in (8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 200):
         text = build(size)
         started = time.perf_counter()
         specs = split_places(text)
@@ -263,7 +297,7 @@ def test_every_country_alias_matches_everything(alias):
     assert _homes(listings, f"Portland, {alias}") == {"B"}
 
 
-@pytest.mark.parametrize("text", ["DC", "dc", "District of Columbia", "district of columbia"])
+@pytest.mark.parametrize("text", ["DC", "dc", "D.C.", "d.c.", "D.C", "District of Columbia", "district of columbia"])
 def test_dc_is_a_state(text):
     listings = [make_listing(id="D", city="Washington", state="DC", zip="20001"), make_listing(id="V")]
     assert _homes(listings, text) == {"D"}
@@ -276,7 +310,7 @@ def test_puerto_rico_is_a_state(text):
 
 
 def _homes(listings, text: str, cities=None) -> set[str]:
-    gazetteer = GAZETTEER.with_cities(l.city for l in listings)
+    gazetteer = GAZETTEER.with_places((l.city, l.state) for l in listings)
     matcher = LocationMatcher(split_places(text), gazetteer)
     return {l.id for l in listings if matcher.matches(l)}
 
@@ -295,8 +329,10 @@ def _homes(listings, text: str, cities=None) -> set[str]:
         ("Springfield or ", {"S"}),
         ("Portland, OR", {"P"}),
         ("Portland, OR, USA", {"P"}),
-        ("OR, Portland", {"P"}),
         ("Washington, DC", {"W"}),
+        ("Washington, D.C.", {"W"}),
+        ("washington, d.c.", {"W"}),
+        ("D.C.", {"W"}),
         ("Washington", set()),
         ("Washington, WA", set()),
         ("District of Columbia", {"W"}),
@@ -311,6 +347,83 @@ def test_oregon_and_washington_dc_are_not_misread(text, expected):
         make_listing(id="W", city="Washington", state="DC", zip="20001", address="4 Birch Ln"),
     ]
     assert _homes(listings, text) == expected
+
+
+OREGON_LISTINGS = [
+    make_listing(id="P", city="Portland", state="OR", zip="97201", address="1 Burnside St"),
+    make_listing(id="E", city="Eugene", state="OR", zip="97401", address="2 Pearl St"),
+    make_listing(id="M", city="Portland", state="ME", zip="04101", address="3 Fore St"),
+    make_listing(id="T", city="Seattle", state="WA", zip="98101", address="4 Pike St"),
+    make_listing(id="R", city="Reston", state="VA", zip="20190", address="5 Birch Ln"),
+    make_listing(id="V", city="Vienna", state="VA", zip="22180", address="6 Elm Ct"),
+    make_listing(id="S", city="Springfield", state="VA", zip="22150", address="7 Main St"),
+]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Portland, OR or Seattle, WA", {"P", "T"}),  # not Portland, ME
+        ("Springfield, OR or Reston", {"R"}),  # no Springfield in Oregon here
+        ("Reston, OR or Vienna", {"V"}),  # no Reston in Oregon here
+        ("OR, USA", {"P", "E"}),  # Oregon, not every home
+        ("Reston | OR, USA", {"R", "P", "E"}),
+        ("OR, WA", {"P", "E", "T"}),
+        ("OR, Portland", {"P", "E", "M"}),  # Oregon, or a Portland in any state
+        ("Reston ; OR", {"R", "P", "E"}),
+        ("OR or WA", {"P", "E", "T"}),
+        ("or Reston", {"R"}),  # an `or` with a place after it still separates
+        ("Reston, or Vienna", {"R", "V"}),
+        ("Reston or ", {"R"}),
+    ],
+)
+def test_oregon_before_another_or_and_at_the_start_of_a_place(text, expected):
+    assert _homes(OREGON_LISTINGS, text) == expected
+
+
+NO_CITY_NAMED_LIKE_A_STATE = [
+    make_listing(id="V", city="Reston", state="VA", zip="20190", address="1 Birch Ln"),
+    make_listing(id="M", city="Bethesda", state="MD", zip="20814", address="2 Elm St"),
+    make_listing(id="W", city="Seattle", state="WA", zip="98101", address="4 Pike St"),
+]
+CITIES_NAMED_LIKE_STATES = [
+    *NO_CITY_NAMED_LIKE_A_STATE,
+    make_listing(id="D", city="Washington", state="DC", zip="20001", address="3 Pine Rd"),
+    make_listing(id="N", city="Virginia", state="MN", zip="55792", address="5 Chestnut St"),
+]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Virginia, MD", {"V", "M"}),
+        ("Maryland, VA", {"V", "M"}),
+        ("Virginia, MD, DC", {"V", "M"}),  # the Virginia homes are not lost
+        ("Virginia, VA", {"V"}),
+        ("Virginia, MD, USA", {"V", "M"}),
+        ("Washington, DC", set()),  # the District, never the state of Washington (no DC homes here)
+        ("Washington, D.C.", set()),
+        ("Virginia, Maryland", {"V", "M"}),
+    ],
+)
+def test_a_state_name_and_another_code_are_two_states_when_no_city_has_that_name(text, expected):
+    assert _homes(NO_CITY_NAMED_LIKE_A_STATE, text) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Virginia, MN", {"N"}),
+        ("Virginia, MD", {"V", "M"}),  # a Virginia is listed, but not in Maryland: the two states
+        ("Washington, DC", {"D"}),
+        ("Washington, D.C.", {"D"}),
+        ("Maryland, VA", {"V", "M"}),  # no city named Maryland
+        ("Virginia", {"V"}),  # a name alone is still the state
+        ("Washington", {"W"}),
+    ],
+)
+def test_a_state_name_and_a_code_are_a_city_when_the_listings_have_one_in_that_state(text, expected):
+    assert _homes(CITIES_NAMED_LIKE_STATES, text) == expected
 
 
 def test_a_state_name_alone_is_still_the_state():
