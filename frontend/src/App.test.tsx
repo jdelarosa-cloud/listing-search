@@ -344,7 +344,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("minPrice (900,000) must not be greater than maxPrice (100,000)");
+    expect(alert).toHaveTextContent("Min price (900,000) must not be greater than Max price (100,000)");
     expect(screen.getByLabelText("Min price (USD)")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Max price (USD)")).not.toHaveAttribute("aria-invalid");
   });
@@ -364,7 +364,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("minPrice must be a number");
+    expect(alert).toHaveTextContent("Min price must be a number, like 450000, $450,000 or 450k.");
     expect(alert).toHaveTextContent("The results below are from your previous search.");
     expect(within(screen.getByRole("list", { name: "Listings" })).getByText("123 Main St")).toBeInTheDocument();
   });
@@ -952,7 +952,7 @@ describe("App results header, loading and empty states", () => {
 
     await user.selectOptions(screen.getByLabelText("Per page"), "24");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("pageSize must be at most 20");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Per page must be at most 20");
     expect(lastRequestUrl(fetchMock)).toBe("/api/listings?pageSize=24&page=1");
     expect(currentLocation()).toBe("/?pageSize=24");
     expect(screen.getByLabelText("Per page")).toHaveValue("24");
@@ -1078,11 +1078,11 @@ describe("App results header, loading and empty states", () => {
     const fetchMock = vi.fn().mockImplementation(sampleApi);
     vi.stubGlobal("fetch", fetchMock);
 
-    // "400000." and "+500000" pass the API's plain-decimal rule; "+" must be %2B in a query string.
+    // "400000." (read as 400000) and "+500000"; "+" must be %2B in a query string.
     renderApp("/?city=%20Reston%20&minPrice=400000.&targetBudget=%2B500000");
 
     expect(await screen.findByRole("heading", { level: 2, name: "7 homes fit · sorted by fit" })).toBeInTheDocument();
-    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minPrice=400000.&city=Reston&targetBudget=%2B500000&pageSize=12&page=1");
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?minPrice=400000&city=Reston&targetBudget=%2B500000&pageSize=12&page=1");
     const clears = screen.getAllByRole("button", { name: /^Remove filter/ });
     expect(clears.map((clear) => clear.getAttribute("aria-label"))).toEqual(["Remove filter: Reston", "Remove filter: Near $500,000", "Remove filter: From $400,000"]);
   });
@@ -2047,7 +2047,7 @@ const PREVIOUS_NOTE = "The results below are from your previous search.";
 /** What can go wrong with the request right after a view switch: the API unreachable, or a 400. */
 const FAILURES: Array<[string, () => Promise<Response>, RegExp]> = [
   ["the request fails", () => Promise.reject(new TypeError("Failed to fetch")), /backend is running/],
-  ["the API rejects it", () => Promise.resolve(badRequest([{ field: "keyword", message: "keyword must be at most 100 characters" }])), /keyword must be at most 100 characters/],
+  ["the API rejects it", () => Promise.resolve(badRequest([{ field: "keyword", message: "keyword must be at most 100 characters" }])), /Keyword must be at most 100 characters/],
 ];
 
 function rowText(selector: string): Array<string | null | undefined> {
@@ -2195,7 +2195,7 @@ describe("App map through errors, stale responses and empty results", () => {
     await user.click(screen.getByRole("button", { name: "Find homes" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("minPrice must be a number");
+    expect(alert).toHaveTextContent("Min price must be a number, like 450000, $450,000 or 450k.");
     expect(alert).toHaveTextContent(PREVIOUS_NOTE);
     expect(screen.getByLabelText("Min price (USD)")).toHaveAttribute("aria-invalid", "true");
     expect(markerAddresses()).toEqual(FIT_ADDRESSES);
@@ -3130,5 +3130,74 @@ describe("App sort", () => {
     expect(currentLocation()).toBe("/?pageSize=6&sort=price_desc");
     await waitFor(() => expect(addresses()).toEqual(BY_PRICE_DESC.slice(0, 6)));
     expect(screen.getByLabelText("Sort")).toHaveValue("price_desc");
+  });
+});
+
+describe("App money shorthand and friendly errors", () => {
+  it("sends and writes plain decimals for 60k and shows no error", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    await screen.findByRole("heading", { level: 2, name: "12 homes fit · sorted by fit" });
+    await user.type(screen.getByLabelText("Target budget (USD)"), "60k");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=60000"));
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=60000&pageSize=12&page=1");
+    expect(await screen.findByRole("button", { name: "Remove filter: Near $60,000" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("searches for 60000 from a link with targetBudget=60k", async () => {
+    const fetchMock = vi.fn().mockImplementation(sampleApi);
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/?targetBudget=60k");
+
+    expect(await screen.findByRole("button", { name: "Remove filter: Near $60,000" })).toBeInTheDocument();
+    expect(lastRequestUrl(fetchMock)).toBe("/api/listings?targetBudget=60000&pageSize=12&page=1");
+  });
+
+  it("names the budget blank, with a hint, instead of the API's parameter", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(page([listing({ address: "123 Main St" })])))
+        .mockResolvedValueOnce(badRequest([{ field: "targetBudget", message: "targetBudget must be a number" }])),
+    );
+
+    renderApp();
+    await screen.findByText("123 Main St");
+    await user.type(screen.getByLabelText("Target budget (USD)"), "abc");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Budget must be a number, like 450000, $450,000 or 450k.");
+    expect(alert).not.toHaveTextContent("targetBudget");
+  });
+
+  it("labels both prices in the cross-field rejection", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(ok(page([listing({ address: "123 Main St" })])))
+        .mockResolvedValueOnce(
+          badRequest([{ field: "minPrice", message: "minPrice (500000) must not be greater than maxPrice (100000)" }]),
+        ),
+    );
+
+    renderApp();
+    await screen.findByText("123 Main St");
+    await user.type(screen.getByLabelText("Min price (USD)"), "500000");
+    await user.type(screen.getByLabelText("Max price (USD)"), "100000");
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Min price (500000) must not be greater than Max price (100000)");
   });
 });

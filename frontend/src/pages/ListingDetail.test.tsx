@@ -245,7 +245,9 @@ describe("ListingDetail", () => {
 
     renderDetail("/listing/MLS_A/A2?targetBudget=abc");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("targetBudget must be a number");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Budget must be a number, like 450000, $450,000 or 450k.");
+    expect(alert).not.toHaveTextContent("targetBudget");
   });
 
   it("shows an actionable message when the API cannot be reached", async () => {

@@ -15,6 +15,7 @@ import {
   formatPricePerSqft,
   mapEmbedUrl,
   mapUrl,
+  normalizeMoney,
   parsePositiveBudget,
   photoAlt,
   plural,
@@ -27,13 +28,15 @@ describe("budget text", () => {
     ["+500000", 500000],
     ["450000.50", 450000.5],
     [".5", 0.5],
+    ["60k", 60000],
+    ["$500,000", 500000],
     ["5.", 5],
   ])("reads %j, a plain decimal above zero, as %d", (text, value) => {
     expect(parsePositiveBudget(text)).toBe(value);
   });
 
   // Number() reads 1e5 as 100000 and 0x10 as 16, but the API's plain-decimal rule rejects both.
-  it.each(["1e5", "0x10", "0b11", "Infinity", "1_000", "$500,000", "500 000", "0", "0.0", "-5", "+0", "abc", "", "   ", "."])("reads %j as no budget", (text) => {
+  it.each(["1e5", "0x10", "0b11", "Infinity", "1_000", "500 000", "0", "0.0", "-5", "+0", "abc", "", "   ", "."])("reads %j as no budget", (text) => {
     expect(parsePositiveBudget(text)).toBeNull();
   });
 
@@ -162,5 +165,58 @@ describe("result row text", () => {
     expect(describePreviousHomes(10, 11, 25)).toBe("Showing the 10 homes from your previous search, ranked 11–20 of 25");
     expect(describePreviousHomes(5, 1196, 1200)).toBe("Showing the 5 homes from your previous search, ranked 1,196–1,200 of 1,200");
     expect(describePreviousHomes(1, 11, 11)).toBe("Showing the 1 home from your previous search, ranked 11 of 11");
+  });
+});
+
+describe("normalizeMoney", () => {
+  it.each([
+    ["60k", "60000"],
+    ["$60k", "60000"],
+    ["60,000", "60000"],
+    ["$60,000", "60000"],
+    ["0.06m", "60000"],
+    ["1.2m", "1200000"],
+    ["0.1k", "100"],
+    ["1.2345k", "1234.5"],
+    ["12.5m", "12500000"],
+    ["1.50k", "1500"],
+    ["060k", "60000"],
+    ["1,250,000.75", "1250000.75"],
+    ["450000.50", "450000.5"],
+    [".5k", "500"],
+    ["5.", "5"],
+    ["500000", "500000"],
+    [" $ 60 K ", "60000"],
+    ["60M", "60000000"],
+    ["-5k", "-5000"],
+    ["$-5k", "-5000"],
+    ["-$5k", "-5000"],
+    ["+5k", "+5000"],
+    ["", ""],
+    ["   ", ""],
+  ])("reads %j as %j", (text, expected) => {
+    expect(normalizeMoney(text)).toBe(expected);
+  });
+
+  it.each(["abc", "60kk", "k", "1e5", "0x10", "60,0", "1,2k", "1,0000", "60 thousand", "$", "--5", "-$-5", "5k5", "$$5"])(
+    "leaves %j for the API to reject",
+    (text) => {
+      expect(normalizeMoney(text)).toBe(text);
+    },
+  );
+
+  it("trims text it does not recognise", () => {
+    expect(normalizeMoney("  abc ")).toBe("abc");
+  });
+
+  it.each(["60k", "$1.2m", "1,250,000.75", "abc", "-5k", ""])("is idempotent for %j", (text) => {
+    expect(normalizeMoney(normalizeMoney(text))).toBe(normalizeMoney(text));
+  });
+
+  it("feeds the budget and the display text", () => {
+    expect(parsePositiveBudget("60k")).toBe(60000);
+    expect(parsePositiveBudget("abc")).toBeNull();
+    expect(formatMoneyText("60k")).toBe("$60,000");
+    expect(formatMoneyText("abc")).toBe("abc");
   });
 });

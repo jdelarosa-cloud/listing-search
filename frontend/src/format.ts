@@ -11,13 +11,35 @@ const DAY_MS = 86_400_000;
 // Same plain-decimal rule the API validates numbers with: text it would reject is shown as typed.
 const PLAIN_NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
 
+const MONEY_SHORTHAND = /^([+-]?)\s*\$?\s*([+-]?)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)\s*([km])?$/i;
+
+/**
+ * What a person types into a money blank ("60k", "$60,000", "1.2m") as the plain decimal the API accepts. The
+ * decimal point is moved in the digit string, never multiplied as a float, so "1.2m" is exactly "1200000".
+ * Text that is not recognisably money is returned trimmed and otherwise unchanged, so the API rejects it with
+ * its own message and nothing here invents a value.
+ */
+export function normalizeMoney(text: string): string {
+  const trimmed = text.trim();
+  const match = MONEY_SHORTHAND.exec(trimmed);
+  if (!match || (match[1] && match[2])) return trimmed;
+  const [, signBefore, signAfter, number, suffix] = match;
+  const [whole, fraction = ""] = number.replace(/,/g, "").split(".");
+  const shift = { k: 3, m: 6 }[suffix?.toLowerCase() as "k" | "m"] ?? 0;
+  const digits = (whole + fraction).padEnd(whole.length + shift, "0");
+  const point = whole.length + shift;
+  const integer = digits.slice(0, point).replace(/^0+(?=\d)/, "") || "0";
+  const decimals = digits.slice(point).replace(/0+$/, "");
+  return `${signBefore || signAfter}${integer}${decimals ? `.${decimals}` : ""}`;
+}
+
 /**
  * The budget a text stands for when the API would accept it and score against it: a finite plain decimal
  * above zero, surrounding spaces ignored. Null otherwise, including for "1e5" or "0x10", which Number() would read
  * but the API rejects. The same text converts to the same double here as in the API's float().
  */
 export function parsePositiveBudget(text: string): number | null {
-  const trimmed = text.trim();
+  const trimmed = normalizeMoney(text);
   if (!PLAIN_NUMBER.test(trimmed)) return null;
   const value = Number(trimmed);
   return Number.isFinite(value) && value > 0 ? value : null;
@@ -33,8 +55,8 @@ export function formatNumber(value: number): string {
 
 /** A money value typed into the search: "$500,000" when it is a plain number, else the text as typed. */
 export function formatMoneyText(text: string): string {
-  const trimmed = text.trim();
-  return PLAIN_NUMBER.test(trimmed) ? formatPrice(Number(trimmed)) : trimmed;
+  const normalized = normalizeMoney(text);
+  return PLAIN_NUMBER.test(normalized) ? formatPrice(Number(normalized)) : normalized;
 }
 
 /** Whole dollars per square foot, or null when the size is unknown. */

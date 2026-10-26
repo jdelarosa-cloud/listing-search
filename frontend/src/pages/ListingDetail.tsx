@@ -8,7 +8,7 @@ import { PhotoCarousel } from "../components/PhotoCarousel";
 import { WhyItFits } from "../components/WhyItFits";
 import { formatPrice, plural } from "../format";
 import { useListingDetail } from "../hooks/useListingDetail";
-import { filterKey, requestFromSearchParams } from "../searchState";
+import { describeFieldError, filterKey, requestFromSearchParams } from "../searchState";
 
 interface ListingDetailProps {
   /** The search currently on the results page (its query string and match count), when there is one. */
@@ -59,7 +59,7 @@ export function ListingDetail({ resultsOnScreen = null }: ListingDetailProps) {
               <p>This link has a search value the listings API rejected:</p>
               <ul>
                 {state.error.details.map((detail) => (
-                  <li key={`${detail.field}:${detail.message}`}>{detail.message}</li>
+                  <li key={`${detail.field}:${detail.message}`}>{describeFieldError(detail)}</li>
                 ))}
               </ul>
             </>

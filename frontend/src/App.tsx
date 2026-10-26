@@ -15,6 +15,7 @@ import { ListingDetail } from "./pages/ListingDetail";
 import {
   DEFAULT_SORT,
   DEFAULT_VIEW,
+  describeFieldError,
   EMPTY_FORM,
   filterKey,
   formFromRequest,
@@ -256,7 +257,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
               <p>Please fix the following and search again:</p>
               <ul>
                 {error.details.map((detail) => (
-                  <li key={`${detail.field}:${detail.message}`}>{detail.message}</li>
+                  <li key={`${detail.field}:${detail.message}`}>{describeFieldError(detail)}</li>
                 ))}
               </ul>
               {previousOnScreen && <p className="alert__note">{PREVIOUS_RESULTS_NOTE}</p>}

@@ -1,5 +1,5 @@
-import type { ListingResult, SearchFormValues, SearchRequest, SearchResponse, SortOption } from "./api/types";
-import { formatMoneyText } from "./format";
+import type { FieldError, ListingResult, SearchFormValues, SearchRequest, SearchResponse, SortOption } from "./api/types";
+import { formatMoneyText, normalizeMoney } from "./format";
 
 export const DEFAULT_PAGE_SIZE = "12";
 export const PAGE_SIZE_OPTIONS = ["6", "12", "24", "48"];
@@ -137,6 +137,13 @@ export const EMPTY_FORM: SearchFormValues = {
 /** The form's filter inputs, in the order they appear in a query string (page size and page are handled apart). */
 export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "keyword", "targetBudget"] as const;
 
+/** The filters that hold dollars, which accept "60k"-style shorthand. */
+export const MONEY_FIELDS = ["targetBudget", "minPrice", "maxPrice"] as const;
+
+function isMoneyField(field: string): field is (typeof MONEY_FIELDS)[number] {
+  return (MONEY_FIELDS as readonly string[]).includes(field);
+}
+
 /**
  * The page URL's query string for a search: filters trimmed and blanks left
  * out, page size, page, view and layout only when they differ from the
@@ -145,7 +152,7 @@ export const FILTER_FIELDS = ["minPrice", "maxPrice", "minBedrooms", "city", "ke
 export function searchParamsFromRequest(request: SearchRequest, view: ViewMode = DEFAULT_VIEW, layout: LayoutMode = DEFAULT_LAYOUT): URLSearchParams {
   const params = new URLSearchParams();
   for (const field of FILTER_FIELDS) {
-    const value = request[field].trim();
+    const value = isMoneyField(field) ? normalizeMoney(request[field]) : request[field].trim();
     if (value !== "") params.set(field, value);
   }
   if (request.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", request.pageSize);
@@ -210,15 +217,18 @@ export function filterKey(request: SearchRequest): string {
 }
 
 /**
- * Reads a search back out of the page URL. Filters pass through untouched so
- * the API validates them as usual and a bad value is reported next to its
+ * Reads a search back out of the page URL. Filters pass through untouched (money
+ * shorthand like "60k" is read as plain decimals) so the API validates them as usual and a bad value is reported next to its
  * field. A page size the form cannot show, or a page that is not a positive
  * whole number, falls back to the default instead of producing an error the
  * user has no input to fix.
  */
 export function requestFromSearchParams(params: URLSearchParams): SearchRequest {
   const request: SearchRequest = { ...EMPTY_FORM, page: 1, sort: DEFAULT_SORT };
-  for (const field of FILTER_FIELDS) request[field] = params.get(field) ?? "";
+  for (const field of FILTER_FIELDS) {
+    const value = params.get(field) ?? "";
+    request[field] = isMoneyField(field) ? normalizeMoney(value) : value;
+  }
   const pageSize = params.get("pageSize");
   if (pageSize !== null && PAGE_SIZE_OPTIONS.includes(pageSize)) request.pageSize = pageSize;
   const page = params.get("page");
@@ -248,4 +258,31 @@ const FILTER_LABELS: Record<FilterField, (value: string) => string> = {
 /** The wording of a set filter in "Remove filter: ..." ("Near $500,000", "3+ beds"). */
 export function describeFilter(field: FilterField, value: string): string {
   return FILTER_LABELS[field](value.trim());
+}
+
+const ERROR_LABELS: Record<string, string> = {
+  targetBudget: "Budget",
+  minPrice: "Min price",
+  maxPrice: "Max price",
+  minBedrooms: "Min bedrooms",
+  city: "City",
+  keyword: "Keyword",
+  page: "Page",
+  pageSize: "Per page",
+  sort: "Sort",
+};
+
+// Longest names first so "pageSize" is matched whole rather than as "page";  keeps "sorted" and "homepage" intact.
+const ERROR_NAMES = new RegExp(`\\b(${Object.keys(ERROR_LABELS).sort((a, b) => b.length - a.length).join("|")})\\b`, "g");
+
+/**
+ * An API field error in the words on screen: parameter names become the blanks' labels (also inside the
+ * cross-field message), and a money blank that is not a number gets an example of what is accepted.
+ */
+export function describeFieldError(detail: FieldError): string {
+  const message = detail.message.replace(ERROR_NAMES, (name) => ERROR_LABELS[name]);
+  if (isMoneyField(detail.field) && detail.message === `${detail.field} must be a number`) {
+    return `${message}, like 450000, $450,000 or 450k.`;
+  }
+  return message;
 }

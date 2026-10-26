@@ -5,6 +5,7 @@ import type { ListingResult, SearchResponse, SortOption } from "./api/types";
 import sortOrders from "./sortOrders.fixture.json";
 import {
   DEFAULT_PAGE_SIZE,
+  describeFieldError,
   DEFAULT_VIEW,
   EMPTY_FORM,
   explicitViewFromSearchParams,
@@ -306,5 +307,53 @@ describe("a sorted List page cut from a Map response", () => {
     const truncated = { ...mapResponse, total: 140, items: homes };
     expect(listPageFromMap(truncated, { ...REQ, pageSize: "6", page: 1, sort: "price_asc" })).toBeNull();
     expect(listPageFromMap(truncated, { ...REQ, pageSize: "6", page: 1 })?.items).toHaveLength(6);
+  });
+});
+
+describe("money shorthand in the URL and the request", () => {
+  it("writes plain decimals for the money fields only and leaves invalid text as typed", () => {
+    const params = searchParamsFromRequest({ ...REQ, page: 1, targetBudget: "60k", minPrice: "$1.2m", maxPrice: "abc", minBedrooms: "3" });
+    expect(params.toString()).toBe("minPrice=1200000&maxPrice=abc&minBedrooms=3&targetBudget=60000");
+  });
+
+  it("reads a link with shorthand as the plain decimal", () => {
+    const request = requestFromSearchParams(new URLSearchParams("targetBudget=60k&maxPrice=abc&minBedrooms=3k"));
+    expect(request.targetBudget).toBe("60000");
+    expect(request.maxPrice).toBe("abc");
+    expect(request.minBedrooms).toBe("3k");
+  });
+});
+
+describe("describeFieldError", () => {
+  it.each([
+    ["minBedrooms", "minBedrooms must be a whole number", "Min bedrooms must be a whole number"],
+    ["city", "city must be at most 100 characters", "City must be at most 100 characters"],
+    ["keyword", "keyword must be at most 100 characters", "Keyword must be at most 100 characters"],
+    ["pageSize", "pageSize must be at most 100", "Per page must be at most 100"],
+    ["page", "page must be 1 or greater", "Page must be 1 or greater"],
+    ["sort", "sort must be one of: fit, price_asc", "Sort must be one of: fit, price_asc"],
+    ["targetBudget", "targetBudget must be greater than 0", "Budget must be greater than 0"],
+    ["minPrice", "minPrice must be 0 or greater", "Min price must be 0 or greater"],
+    ["maxPrice", "maxPrice must be a finite number", "Max price must be a finite number"],
+  ])("labels %s", (field, message, expected) => {
+    expect(describeFieldError({ field, message })).toBe(expected);
+  });
+
+  it("labels both names in the cross-field message", () => {
+    expect(describeFieldError({ field: "minPrice", message: "minPrice (500000) must not be greater than maxPrice (100000)" })).toBe(
+      "Min price (500000) must not be greater than Max price (100000)",
+    );
+  });
+
+  it("adds the money hint to a money field that is not a number", () => {
+    expect(describeFieldError({ field: "targetBudget", message: "targetBudget must be a number" })).toBe(
+      "Budget must be a number, like 450000, $450,000 or 450k.",
+    );
+    expect(describeFieldError({ field: "minBedrooms", message: "minBedrooms must be a number" })).toBe("Min bedrooms must be a number");
+  });
+
+  it("replaces whole words only and passes unknown text through", () => {
+    expect(describeFieldError({ field: "sort", message: "homepage sorted by pageSize" })).toBe("homepage sorted by Per page");
+    expect(describeFieldError({ field: "other", message: "something odd" })).toBe("something odd");
   });
 });

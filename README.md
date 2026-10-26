@@ -86,7 +86,7 @@ cd backend
 pytest
 ```
 
-Frontend (346 tests: the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
+Frontend (411 tests: money shorthand (`60k`, `$1.2m`, exact digit-string arithmetic) and the friendly field-error wording, the Sort select and the frontend ordering that mirrors the API's (checked against the same expected lists as the backend, `frontend/src/sortOrders.fixture.json`; price per sq ft compared exactly, as BigInt fractions of the prices' doubles, with each home's keys worked out once), budget text read with the API's plain-decimal rule (`1e5` and `0x10` are no budget), the mini fit field's geometry (placement, clamping, contours), the Map / List views (the List the default for every search, `view=map` written only when chosen, `view=field` ignored) and the `view` and `layout` URL parameters, straight-line distances (haversine) and their "mi" formatting, the Grid / Rows switch (browser Back / Forward across it does not search again), Clear and Reset all filters starting over without an explicit `view`, API client for search and single listing, search state in the URL,
 formatting helpers (including the reason line and facts line), cards and compact rows, the sentence search, filter submission, pagination, browser Back, validation error,
 network error, results kept through errors, no-results, loading, stale-response guards on
 both pages, reset, photo fallback, repeated photos, row to detail and back, URL-encoded
@@ -129,6 +129,11 @@ A **number** is a plain ASCII decimal: optional sign, digits, optional decimal p
 (`450000`, `12.5`, `.5`, `-0`). Exponents (`1e5`), digit separators (`4_00_000`, `1,000`),
 hex and non-ASCII digits are all rejected with a 400, even though Python's `float()` would
 quietly accept several of them. An **integer** is the same without the decimal point.
+
+The API's rule is the contract. The web app is the human-input layer: its money blanks (budget,
+min price, max price) also accept `450k`, `1.2m`, `$450,000` and `450,000`, and send the exact
+plain decimal (`450000`, `1200000`) in the URL and the request; a link carrying such a value is
+read the same way. Anything else is sent as typed and rejected by the API.
 
 **Pipeline:** filter the whole dataset, score **every** match, sort the whole matching set,
 then slice the requested page. Page N is therefore always the N-th slice of one globally
@@ -520,6 +525,10 @@ exact spacing rather than effects. The working name is **fitfield** (it appears 
 header, the page title and this README); the score is called **"fit"** everywhere in the UI
 ("84% fit"), while the API keeps `relevanceScore`.
 
+- **Errors in the page's words**: a rejected search names the blanks as the page does ("Budget",
+  "Min price", "Max price", "Per page"), never the API's parameter names (`targetBudget`), and a money
+  blank that is not a number is told what is accepted ("like 450000, $450,000 or 450k"). The API's own
+  messages are unchanged.
 - **Palette** (CSS variables at the top of `styles.css`; no other colours, no gradients, no
   shadows): paper `#F2F2EE` page, surface `#FFFFFF` for hovered rows and panels, ink `#14161A`
   for text, borders and primary buttons, ink-muted `#5A5C61` for secondary text, hairline
