@@ -36,7 +36,7 @@ def matches_home(home: Home, query: SearchQuery, location: LocationMatcher | Non
         return False
     if query.location is not None:
         if location is None:
-            location = LocationMatcher(query.location, Gazetteer())
+            raise ValueError("a query with a location needs a LocationMatcher (see apply_filters)")
         if not any(location.matches(r) for r in home.records):
             return False
     if query.keyword is not None and not any(

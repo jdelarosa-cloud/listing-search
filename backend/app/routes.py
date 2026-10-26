@@ -12,8 +12,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from .dedup import others_of, price_change
-from .scoring import ScoredListing, score_listing
 from .places import suggest
+from .scoring import ScoredListing, score_listing
 from .search import search_listings
 from .validation import parse_places_query, parse_search_query, parse_target_budget
 

@@ -143,7 +143,10 @@ def create_app(
     app.state.listings_by_identity = index_listings(listings)
     app.state.homes = group_homes(listings)
     app.state.homes_by_key = {r.key: home for home in app.state.homes for r in home.records}
-    app.state.gazetteer = load_gazetteer(path.parent / PLACES_NAME)
+    gazetteer = load_gazetteer(path.parent / PLACES_NAME)
+    # With the listings' cities and their states, so a city is not also read as a street and a
+    # state's name with a code (`Virginia, MN`) is a city only where one is listed (location.py).
+    app.state.gazetteer = gazetteer.with_places((listing.city, listing.state) for listing in listings)
     app.state.place_candidates = build_candidates(app.state.homes, app.state.gazetteer)
     app.state.reference_date_provider = reference_date_provider or today_utc
 

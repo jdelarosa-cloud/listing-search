@@ -157,7 +157,12 @@ export function SearchSentence({ values, errors, errorsId, onChange, onSubmit, o
         {name === "location" ? (
           <LocationBlank {...inputProps} onChange={(next) => onChange({ ...values, [name]: next })} />
         ) : (
-          <AutoSizeInput {...inputProps} display={spec.money ? formatMoneyText(value) : undefined} prefix={spec.money ? "$" : undefined} onChange={(event) => onChange({ ...values, [name]: event.target.value })} />
+          <AutoSizeInput
+            {...inputProps}
+            display={spec.money ? formatMoneyText(value) : undefined}
+            prefix={spec.money ? "$" : undefined}
+            onChange={(event) => onChange({ ...values, [name]: event.target.value })}
+          />
         )}
         {spec.money && trayFor === name && <MoneySuffixTray value={value} onPick={(next) => onChange({ ...values, [name]: next })} />}
         {filled && (

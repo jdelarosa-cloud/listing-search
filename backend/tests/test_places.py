@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.dedup import group_homes
+from app.location import LocationMatcher, split_places
 from app.main import create_app
+from app.places import build_candidates
 
 from .factories import make_listing
 
@@ -115,3 +120,88 @@ def test_validation_errors_use_the_common_envelope(client, params, field, messag
 
 def test_q_of_exactly_100_characters_is_accepted(client):
     assert client.get("/api/places", params={"q": "x" * 100}).status_code == 200
+
+
+def _counts_equal_the_matcher(listings, gazetteer):
+    """The indexed count equals a plain scan over homes (a home counts once if any record matches)."""
+    gazetteer = gazetteer.with_places((l.city, l.state) for l in listings)
+    homes = group_homes(listings)
+    candidates = build_candidates(homes, gazetteer)
+    assert candidates
+    for candidate in candidates:
+        matcher = LocationMatcher(split_places(candidate.value), gazetteer)
+        expected = sum(1 for home in homes if any(matcher.matches(r) for r in home.records))
+        assert candidate.count == expected, candidate
+
+
+def test_counts_equal_the_matcher_on_the_sample_data(client, sample_listings):
+    _counts_equal_the_matcher(sample_listings, client.app.state.gazetteer)
+
+
+def _synthetic(n: int):
+    cities = [("Fairfax", "VA", "22030"), ("Reston", "VA", "20190"), ("Arlington", "VA", "22201"),
+              ("Portland", "OR", "97201"), ("Washington", "DC", "20001"), ("Herndon", "VA", "20170")]
+    streets = ["Main St", "Fairfax Dr", "Reston Pkwy", "Oak Ave", "Elm Ct", "Birch Ln", "Cedar Blvd"]
+    out = []
+    for i in range(n):
+        city, state, zip_code = cities[i % len(cities)]
+        out.append(make_listing(
+            id=f"L{i}", city=city, state=state, zip=zip_code,
+            address=f"{i} {streets[(i // 3) % len(streets)]}, Unit {i % 7}",
+        ))
+    return out
+
+
+def test_counts_equal_the_matcher_on_a_larger_synthetic_set(client):
+    _counts_equal_the_matcher(_synthetic(300), client.app.state.gazetteer)
+
+
+def test_building_candidates_scales_roughly_linearly(client):
+    gazetteer = client.app.state.gazetteer
+    listings = [make_listing(id=f"L{i}", city=f"City{i % 500}", zip=f"{20000 + i % 900:05d}",
+                             address=f"{i} Street{i % 700} Rd") for i in range(2_000)]
+    homes = group_homes(listings)
+    started = time.perf_counter()
+    candidates = build_candidates(homes, gazetteer)
+    elapsed = time.perf_counter() - started
+    assert candidates
+    assert elapsed < 1.0, f"2,000 listings took {elapsed:.2f}s"
+
+
+def _street_client():
+    listings = [
+        make_listing(id="1", city="Springfield", state="VA", zip="22150", address="1 Main St"),
+        make_listing(id="2", city="Arlington", state="VA", zip="22201", address="2 Main St"),
+        make_listing(id="3", city="Arlington", state="VA", zip="22201", address="3 Pine Rd"),
+        make_listing(id="4", city="Arlington", state="VA", zip="22201", address="100 Fairfax Dr"),
+        make_listing(id="5", city="Fairfax", state="VA", zip="22030", address="9 Birch Ln"),
+        make_listing(id="6", city="Herndon", state="VA", zip="20170", address="1 Reston Pkwy"),
+        make_listing(id="7", city="Reston", state="VA", zip="20190", address="5 Birch Ln"),
+    ]
+    return TestClient(create_app(listings=listings))
+
+
+def test_a_street_in_several_cities_is_one_item_that_says_how_many_cities():
+    client = _street_client()
+    main = [i for i in items(client, q="main") if i["kind"] == "street"]
+    assert main == [{"label": "Main St", "value": "Main St", "kind": "street", "detail": "2 cities", "count": 2}]
+    pine = [i for i in items(client, q="pine") if i["kind"] == "street"]
+    assert pine[0]["detail"] == "Arlington, VA"
+
+
+def test_street_items_do_not_inflate_city_counts_and_stay_streets():
+    client = _street_client()
+    assert ("Fairfax, VA", "city", 1) in summary(client, q="fairfax")
+    assert ("Fairfax Dr", "street", 1) in summary(client, q="fairfax")
+    assert ("Reston, VA", "city", 1) in summary(client, q="reston")
+    assert ("Reston Pkwy", "street", 1) in summary(client, q="reston")
+
+
+def test_washington_dc_is_a_city_and_washington_the_state():
+    listings = [make_listing(id="D", city="Washington", state="DC", zip="20001", address="1 Pine Rd")]
+    client = TestClient(create_app(listings=listings))
+    got = summary(client, q="washington")
+    assert ("Washington, DC", "city", 1) in got
+    assert not any(kind == "state" for _label, kind, _count in got)  # no Washington-state listings
+    assert client.get("/api/listings", params={"location": "Washington, DC"}).json()["total"] == 1
+    assert client.get("/api/listings", params={"location": "Washington"}).json()["total"] == 0

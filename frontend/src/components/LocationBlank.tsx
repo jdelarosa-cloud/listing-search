@@ -23,6 +23,10 @@ interface PlaceListboxProps {
   onPick: (option: PlaceSuggestion) => void;
 }
 
+/** The tallest the list gets before it scrolls (20rem); the room on its side may cap it lower. */
+const LIST_MAX_HEIGHT_PX = 320;
+const LIST_PLACEMENT = { avoidActions: false, maxHeight: LIST_MAX_HEIGHT_PX };
+
 function homesText(count: number): string {
   return `${count} ${count === 1 ? "home" : "homes"}`;
 }
@@ -32,7 +36,12 @@ function homesText(count: number): string {
  * input, so pointer and mouse down are prevented and a tap picks through the click.
  */
 function PlaceListbox({ id, placementKey, options, activeId, optionId, onPick }: PlaceListboxProps) {
-  const { ref, alignRight, style, side } = useFloatingPlacement<HTMLUListElement>([placementKey, options]);
+  const { ref, alignRight, style, side } = useFloatingPlacement<HTMLUListElement>([placementKey, options], LIST_PLACEMENT);
+  useEffect(() => {
+    if (activeId === undefined) return;
+    // jsdom has no scrollIntoView; a browser keeps the highlighted option visible as the arrow keys move it.
+    document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
   return (
     <ul
       id={id}
@@ -98,7 +107,7 @@ export function LocationBlank({ value, placeholder, onChange, onFocus, onBlur, o
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       setHighlight((current) => (current <= 0 ? count - 1 : current - 1));
-    } else if (event.key === "Enter" && highlight >= 0) {
+    } else if (event.key === "Enter" && highlight >= 0 && highlight < count) {
       event.preventDefault();
       pick(suggestions[highlight]);
     } else if (event.key === "Escape") {
