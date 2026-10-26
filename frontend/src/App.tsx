@@ -24,6 +24,7 @@ import {
   layoutFromSearchParams,
   listPageFromMap,
   mapRequest,
+  MONEY_FIELDS,
   orderListings,
   type FilterField,
   requestFromSearchParams,
@@ -84,7 +85,7 @@ function searchKey(params: URLSearchParams): string {
   const search = new URLSearchParams(params);
   search.delete("layout");
   // "60k" and "60000" are the same search.
-  for (const name of ["targetBudget", "minPrice", "maxPrice"]) {
+  for (const name of MONEY_FIELDS) {
     const value = search.get(name);
     if (value !== null) search.set(name, normalizeMoney(value));
   }
@@ -147,7 +148,7 @@ function SearchPage({ listingSearch }: { listingSearch: ListingSearchState }) {
     // Re-running the search already in the URL replaces its history entry
     // instead of stacking a duplicate.
     // Compared canonically, so a shorthand URL ("60k") is the same search as its plain form ("60000").
-    const replace = params.toString() === searchParamsFromRequest(requestFromSearchParams(searchParams), view, layout).toString();
+    const replace = params.toString() === searchParamsFromRequest(urlRequest, view, layout).toString();
     setSearchParams(params, { replace, state });
   }
 

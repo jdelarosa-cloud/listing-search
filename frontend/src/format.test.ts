@@ -206,7 +206,9 @@ describe("normalizeMoney", () => {
   );
 
   it("stays fast on a sign followed by a long run of spaces", () => {
-    const spaces = " ".repeat(50_000);
+    // Vitest cannot interrupt a synchronous test, so the run is sized for a backtracking regression to take
+    // seconds (and fail the timeout) rather than hours (and hang the suite).
+    const spaces = " ".repeat(4_000);
     expect(normalizeMoney(`-${spaces}x`)).toBe(`-${spaces}x`);
     expect(normalizeMoney(`+${spaces}5k`)).toBe("+5000");
     expect(normalizeMoney(`-$${spaces}-${spaces}x`)).toBe(`-$${spaces}-${spaces}x`);

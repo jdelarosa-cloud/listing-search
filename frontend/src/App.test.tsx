@@ -3163,6 +3163,26 @@ describe("App money shorthand and friendly errors", () => {
     expect(currentLocation()).toBe("/?targetBudget=60k");
   });
 
+  it("re-running a shorthand link's search replaces its history entry: 60k and 60000 are the same search", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(sampleApi));
+    render(
+      <MemoryRouter initialEntries={["/?city=Reston", "/?targetBudget=60k"]}>
+        <App />
+        <LocationProbe />
+        <BrowserBack />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("button", { name: "Remove filter: Near $60,000" });
+
+    await user.click(screen.getByRole("button", { name: "Find homes" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?targetBudget=60000"));
+
+    // A pushed duplicate would make Back land on "/?targetBudget=60k"; replaced, Back leaves the search.
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(currentLocation()).toBe("/?city=Reston"));
+  });
+
   it("names the budget blank, with a hint, instead of the API's parameter", async () => {
     const user = userEvent.setup();
     vi.stubGlobal(

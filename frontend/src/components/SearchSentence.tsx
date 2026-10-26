@@ -21,7 +21,7 @@ interface BlankSpec {
   name: FilterField;
   label: string;
   placeholder: string;
-  inputMode: "decimal" | "numeric" | "text";
+  inputMode: "numeric" | "text";
   money?: boolean;
 }
 
